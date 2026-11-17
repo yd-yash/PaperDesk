@@ -331,3 +331,64 @@ body {
     }
 
 }
+
+
+/* =========================================
+   PDF Viewer Controls
+   ========================================= */
+
+.pdf-panel .panel-heading {
+    justify-content: space-between;
+}
+
+.pdf-controls {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.pdf-upload-button {
+    background-color: #2563eb;
+    color: white;
+
+    padding: 7px 13px;
+
+    border-radius: 5px;
+
+    font-size: 12px;
+    cursor: pointer;
+
+    transition: background-color 0.2s;
+}
+
+.pdf-upload-button:hover {
+    background-color: #1d4ed8;
+}
+
+.pdf-content {
+    position: relative;
+    overflow: auto;
+}
+
+#pdf-canvas {
+    display: block;
+    max-width: 100%;
+    height: auto;
+
+    background-color: white;
+
+    box-shadow: 0 2px 12px rgba(0, 0, 0, 0.15);
+}
+
+.pdf-status {
+    height: 30px;
+    flex-shrink: 0;
+
+    padding: 7px 15px;
+
+    background-color: #f8fafc;
+    border-top: 1px solid #cbd5e1;
+
+    color: #64748b;
+    font-size: 11px;
+}

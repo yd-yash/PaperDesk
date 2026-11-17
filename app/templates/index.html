@@ -2,16 +2,95 @@
 {% extends "base.html" %}
 
 {% block title %}
-PaperDesk | Home
+PaperDesk | Workspace
 {% endblock %}
+
 
 {% block content %}
 
-    <h1>Welcome to PaperDesk</h1>
+    <!-- Document Library -->
+    <aside id="document-library" class="library-panel">
 
-    <p>
-        Your local-first workspace for reading PDFs
-        and creating Markdown and LaTeX notes.
-    </p>
+        <div class="panel-heading">
+            <h2>My Library</h2>
+        </div>
+
+        <div class="library-content">
+
+            <p class="empty-message">
+                Your library is empty.
+            </p>
+
+            <p class="empty-hint">
+                Your PDF documents will appear here.
+            </p>
+
+        </div>
+
+    </aside>
+
+
+    <!-- Main Workspace -->
+    <section class="workspace">
+
+        
+        <!-- PDF Reader -->
+        <section class="pdf-panel">
+
+            <div class="panel-heading">
+
+                <h2>PDF Reader</h2>
+
+                <div class="pdf-controls">
+
+                    <label for="pdf-file-input" class="pdf-upload-button">
+                        Open PDF
+                    </label>
+
+                    <input
+                        type="file"
+                        id="pdf-file-input"
+                        accept=".pdf,application/pdf"
+                        hidden
+                    >
+
+                </div>
+
+            </div>
+
+            <div class="pdf-content" id="pdf-container">
+
+                <p id="pdf-placeholder">
+                    Select a PDF to start reading.
+                </p>
+
+                <canvas id="pdf-canvas" hidden></canvas>
+
+            </div>
+
+            <div id="pdf-status" class="pdf-status">
+                No document loaded
+            </div>
+
+        </section>
+
+
+
+        <!-- Notes Editor -->
+        <section class="notes-panel">
+
+            <div class="panel-heading">
+                <h2>Notes</h2>
+            </div>
+
+            <div class="notes-content">
+
+                <p>Your Markdown and LaTeX notes will appear here.</p>
+
+            </div>
+
+        </section>
+
+    </section>
 
 {% endblock %}
