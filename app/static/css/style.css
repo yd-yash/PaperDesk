@@ -368,12 +368,27 @@ body {
 .pdf-content {
     position: relative;
     overflow: auto;
+
+    display: flex;
+
+    /* Center when possible, but preserve scrolling when oversized */
+    justify-content: safe center;
+    align-items: safe center;
 }
 
 #pdf-canvas {
     display: block;
-    max-width: 100%;
+
+    /* Allow the canvas to grow beyond the reader width */
+    max-width: none;
+    max-height: none;
+
+    /* Preserve actual PDF rendering dimensions */
+    width: auto;
     height: auto;
+
+    /* Prevent flexbox from shrinking the canvas */
+    flex-shrink: 0;
 
     background-color: white;
 
@@ -391,4 +406,215 @@ body {
 
     color: #64748b;
     font-size: 11px;
+}
+
+
+/* =========================================
+   PDF Toolbar
+   ========================================= */
+
+.pdf-toolbar {
+
+    min-height: 52px;
+    flex-shrink: 0;
+
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+
+    gap: 12px;
+    padding: 8px 14px;
+
+    background-color: #f8fafc;
+    color: #1e293b;
+
+    border-bottom: 1px solid #cbd5e1;
+}
+
+
+/* Toolbar Title */
+
+.pdf-toolbar-title h2 {
+    font-size: 14px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+
+/* Toolbar Groups */
+
+.pdf-navigation,
+.pdf-zoom-controls,
+.pdf-upload-control {
+
+    display: flex;
+    align-items: center;
+    gap: 7px;
+
+}
+
+
+/* Common Buttons */
+
+.pdf-control-button {
+
+    min-width: 30px;
+    height: 30px;
+
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    background-color: #ffffff;
+    color: #334155;
+
+    border: 1px solid #cbd5e1;
+    border-radius: 5px;
+
+    font-size: 13px;
+    cursor: pointer;
+
+    transition: background-color 0.15s;
+}
+
+
+.pdf-control-button:hover:not(:disabled) {
+    background-color: #e2e8f0;
+}
+
+
+.pdf-control-button:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+
+/* Page Indicator */
+
+.page-indicator {
+
+    display: flex;
+    align-items: center;
+    gap: 6px;
+
+    color: #334155;
+    font-size: 12px;
+
+}
+
+
+#page-number {
+
+    width: 42px;
+    height: 28px;
+
+    text-align: center;
+
+    border: 1px solid #cbd5e1;
+    border-radius: 4px;
+
+    background-color: #ffffff;
+    color: #1e293b;
+
+    font-size: 12px;
+
+}
+
+
+#page-number:disabled {
+    opacity: 1;
+    cursor: default;
+}
+
+
+/* Zoom Indicator */
+
+#zoom-level {
+
+    min-width: 42px;
+
+    text-align: center;
+
+    font-size: 12px;
+    font-weight: 600;
+
+    color: #334155;
+
+}
+
+
+.fit-button {
+    padding: 0 9px;
+}
+
+
+/* Upload Button */
+
+.pdf-upload-button {
+
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+
+    height: 30px;
+    padding: 0 12px;
+
+    background-color: #2563eb;
+    color: #ffffff;
+
+    border-radius: 5px;
+
+    font-size: 12px;
+    font-weight: 500;
+
+    cursor: pointer;
+
+    white-space: nowrap;
+
+    transition: background-color 0.2s;
+
+}
+
+
+.pdf-upload-button:hover {
+    background-color: #1d4ed8;
+}
+
+
+/* PDF Display Area */
+
+.pdf-content {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+}
+
+
+/* Responsive Toolbar */
+
+@media (max-width: 1050px) {
+
+    .pdf-toolbar {
+        flex-wrap: wrap;
+        justify-content: flex-start;
+        gap: 8px;
+    }
+
+    .pdf-toolbar-title {
+        margin-right: auto;
+    }
+
+}
+
+
+@media (max-width: 500px) {
+
+    .pdf-toolbar {
+        padding: 8px;
+    }
+
+    .pdf-toolbar-title {
+        width: 100%;
+    }
+
 }
