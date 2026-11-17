@@ -1,0 +1,27 @@
+
+/* PaperDesk - Global Styles */
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    font-family: Arial, sans-serif;
+    background-color: #f5f6fa;
+    color: #222;
+}
+
+header {
+    background-color: #1e293b;
+    color: white;
+    padding: 16px 24px;
+}
+
+header h2 {
+    margin: 0;
+}
+
+main {
+    padding: 30px;
+}
