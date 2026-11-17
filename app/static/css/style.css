@@ -1,27 +1,333 @@
 
-/* PaperDesk - Global Styles */
+/* =========================================
+   PaperDesk - Global Styles
+   ========================================= */
+
+/* Reset */
 
 * {
+    margin: 0;
+    padding: 0;
     box-sizing: border-box;
 }
 
+
+/* Global Variables */
+
+:root {
+    --bg-primary: #111827;
+    --bg-secondary: #1e293b;
+    --bg-panel: #263449;
+    --bg-panel-hover: #334155;
+
+    --text-primary: #f1f5f9;
+    --text-secondary: #94a3b8;
+
+    --border-color: #334155;
+
+    --accent-color: #60a5fa;
+}
+
+
+/* Body */
+
 body {
-    margin: 0;
     font-family: Arial, sans-serif;
-    background-color: #f5f6fa;
-    color: #222;
+    background-color: var(--bg-primary);
+    color: var(--text-primary);
+
+    height: 100vh;
+    overflow: hidden;
 }
 
-header {
-    background-color: #1e293b;
-    color: white;
-    padding: 16px 24px;
+
+/* =========================================
+   Top Navigation
+   ========================================= */
+
+.topbar {
+    height: 64px;
+
+    background-color: var(--bg-secondary);
+    border-bottom: 1px solid var(--border-color);
+
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+
+    padding: 0 20px;
 }
 
-header h2 {
-    margin: 0;
+
+.topbar-left {
+    display: flex;
+    align-items: center;
+    gap: 20px;
 }
 
-main {
-    padding: 30px;
+
+.brand {
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: -0.5px;
+}
+
+
+.topbar-right {
+    color: var(--text-secondary);
+    font-size: 13px;
+}
+
+
+/* Library Toggle Button */
+
+.library-toggle {
+    background-color: var(--bg-panel);
+    color: var(--text-primary);
+
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+
+    padding: 8px 12px;
+
+    cursor: pointer;
+    font-size: 13px;
+
+    transition: background-color 0.2s;
+}
+
+
+.library-toggle:hover {
+    background-color: var(--bg-panel-hover);
+}
+
+
+/* =========================================
+   Main Application Layout
+   ========================================= */
+
+.app-shell {
+
+    display: grid;
+
+    /* Library | Main Workspace */
+    grid-template-columns: 250px minmax(0, 1fr);
+
+    height: calc(100vh - 64px);
+
+    overflow: hidden;
+
+    transition: grid-template-columns 0.25s ease;
+}
+
+
+/* =========================================
+   Document Library
+   ========================================= */
+
+.library-panel {
+
+    background-color: var(--bg-secondary);
+
+    border-right: 1px solid var(--border-color);
+
+    padding: 20px;
+
+    overflow-y: auto;
+
+    min-width: 0;
+}
+
+
+.library-content {
+    margin-top: 24px;
+}
+
+
+.empty-message {
+    font-size: 14px;
+    color: var(--text-primary);
+    margin-bottom: 10px;
+}
+
+
+.empty-hint {
+    font-size: 12px;
+    color: var(--text-secondary);
+    line-height: 1.5;
+}
+
+
+/* =========================================
+   Main Workspace
+   ========================================= */
+
+.workspace {
+
+    display: grid;
+
+    /* PDF Reader | Notes Editor */
+    grid-template-columns:
+        minmax(0, 1fr)
+        minmax(300px, 38%);
+
+    min-width: 0;
+    min-height: 0;
+
+    overflow: hidden;
+}
+
+
+/* =========================================
+   Common Panel Styles
+   ========================================= */
+
+.pdf-panel,
+.notes-panel {
+
+    display: flex;
+    flex-direction: column;
+
+    min-width: 0;
+    min-height: 0;
+
+    overflow: hidden;
+}
+
+
+.panel-heading {
+
+    height: 54px;
+    flex-shrink: 0;
+
+    display: flex;
+    align-items: center;
+
+    padding: 0 18px;
+
+    border-bottom: 1px solid var(--border-color);
+}
+
+
+.panel-heading h2 {
+    font-size: 15px;
+    font-weight: 600;
+}
+
+
+/* =========================================
+   PDF Reader
+   ========================================= */
+
+.pdf-panel {
+    background-color: #e2e8f0;
+    color: #1e293b;
+}
+
+
+.pdf-panel .panel-heading {
+    background-color: #f8fafc;
+    border-bottom: 1px solid #cbd5e1;
+}
+
+
+.pdf-content {
+
+    flex: 1;
+
+    overflow: auto;
+
+    padding: 24px;
+
+    display: flex;
+    justify-content: center;
+    align-items: center;
+
+    color: #64748b;
+    font-size: 14px;
+}
+
+
+/* =========================================
+   Notes Editor
+   ========================================= */
+
+.notes-panel {
+
+    background-color: var(--bg-panel);
+
+    border-left: 1px solid var(--border-color);
+}
+
+
+.notes-panel .panel-heading {
+    background-color: var(--bg-secondary);
+}
+
+
+.notes-content {
+
+    flex: 1;
+
+    overflow: auto;
+
+    padding: 20px;
+
+    color: var(--text-secondary);
+    font-size: 14px;
+}
+
+
+/* =========================================
+   Collapsed Library State
+   ========================================= */
+
+.app-shell.library-collapsed {
+
+    grid-template-columns: 0 minmax(0, 1fr);
+
+}
+
+
+.app-shell.library-collapsed .library-panel {
+
+    padding: 0;
+    border: none;
+    overflow: hidden;
+
+}
+
+
+/* =========================================
+   Responsive Layout
+   ========================================= */
+
+@media (max-width: 800px) {
+
+    .workspace {
+
+        grid-template-columns: minmax(0, 1fr);
+
+        grid-template-rows: minmax(350px, 1fr) minmax(300px, 0.8fr);
+
+        overflow-y: auto;
+    }
+
+    .pdf-panel,
+    .notes-panel {
+        min-height: 300px;
+    }
+
+    .topbar-right {
+        display: none;
+    }
+
+}
+
+@media (max-width: 1000px) {
+
+    .workspace-label {
+        display: none;
+    }
+
 }
