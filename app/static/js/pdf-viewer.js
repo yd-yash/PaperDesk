@@ -19,19 +19,293 @@ pdfjsLib.GlobalWorkerOptions.workerSrc =
     ).toString();
 
 
-// Get HTML elements
+// =========================================
+// Application State
+// =========================================
+let pdfDocument = null;
+let currentLoadingTask = null;
+let currentPage = 1;
+let currentScale = 1.3;
+
+let renderTask = null;
+let renderRequestId = 0;
+
+let currentFileName = "";
+let currentDocumentId = null;
+
+const MIN_SCALE = 0.5;
+const MAX_SCALE = 3.0;
+const SCALE_STEP = 0.25;
+
+// =========================================
+// HTML Elements
+// =========================================
 
 const fileInput = document.getElementById("pdf-file-input");
+
 const canvas = document.getElementById("pdf-canvas");
+const context = canvas.getContext("2d");
+
 const placeholder = document.getElementById("pdf-placeholder");
 const status = document.getElementById("pdf-status");
 
-const context = canvas.getContext("2d");
+const prevButton = document.getElementById("prev-page");
+const nextButton = document.getElementById("next-page");
 
+const pageNumberInput = document.getElementById("page-number");
+const totalPagesDisplay = document.getElementById("total-pages");
+
+const zoomInButton = document.getElementById("zoom-in");
+const zoomOutButton = document.getElementById("zoom-out");
+const fitWidthButton = document.getElementById("fit-width");
+
+const zoomLevelDisplay = document.getElementById("zoom-level");
+
+const pdfContainer = document.getElementById("pdf-container");
+
+
+// =========================================
+// Update Navigation Controls
+// =========================================
+
+function updateNavigationControls() {
+
+    if (!pdfDocument) {
+        return;
+    }
+
+    prevButton.disabled = currentPage <= 1;
+
+    nextButton.disabled =
+        currentPage >= pdfDocument.numPages;
+
+    pageNumberInput.disabled = false;
+
+    pageNumberInput.min = 1;
+    pageNumberInput.max = pdfDocument.numPages;
+
+    pageNumberInput.value = currentPage;
+
+    totalPagesDisplay.textContent =
+        pdfDocument.numPages;
+
+}
+
+function updateZoomControls() {
+
+    zoomLevelDisplay.textContent =
+        `${Math.round(currentScale * 100)}%`;
+
+    zoomInButton.disabled =
+        !pdfDocument || currentScale >= MAX_SCALE;
+
+    zoomOutButton.disabled =
+        !pdfDocument || currentScale <= MIN_SCALE;
+
+    fitWidthButton.disabled = !pdfDocument;
+}
+
+// =========================================
+// Render PDF Page
+// =========================================
+
+async function renderPage(pageNumber) {
+
+    if (!pdfDocument) {
+        return;
+    }
+
+    // Keep page number within valid limits
+
+    pageNumber = Math.max(
+        1,
+        Math.min(pageNumber, pdfDocument.numPages)
+    );
+
+    // Identify this rendering request
+
+    const requestId = ++renderRequestId;
+
+    // Cancel any previous rendering task
+
+    if (renderTask) {
+
+        const previousTask = renderTask;
+
+        previousTask.cancel();
+
+        try {
+            await previousTask.promise;
+        } catch (error) {
+            if (error.name !== "RenderingCancelledException") {
+                console.error(error);
+            }
+        }
+
+        renderTask = null;
+    }
+
+    // Ignore outdated requests
+
+    if (requestId !== renderRequestId) {
+        return;
+    }
+
+    try {
+
+        // Retrieve requested page
+
+        const page = await pdfDocument.getPage(pageNumber);
+
+        if (requestId !== renderRequestId) {
+            return;
+        }
+
+        // Define rendering dimensions
+
+        const viewport = page.getViewport({
+            scale: currentScale
+        });
+
+        // Set canvas dimensions
+
+        canvas.width = Math.ceil(viewport.width);
+        canvas.height = Math.ceil(viewport.height);
+
+        // Render the page
+
+        const task = page.render({
+            canvasContext: context,
+            viewport: viewport
+        });
+
+        renderTask = task;
+
+        await task.promise;
+
+        if (requestId !== renderRequestId) {
+            return;
+        }
+
+        renderTask = null;
+
+        // Update application state
+
+        currentPage = pageNumber;
+
+        // Update interface
+
+        canvas.hidden = false;
+        placeholder.hidden = true;
+
+        updateNavigationControls();
+        updateZoomControls();
+
+        status.textContent =
+            `${currentFileName} | Page ${currentPage} of ${pdfDocument.numPages}`;
+
+        console.log(`Rendered page ${currentPage}`);
+
+    } catch (error) {
+
+        if (error.name === "RenderingCancelledException") {
+            return;
+        }
+
+        console.error("Page rendering error:", error);
+
+        status.textContent = "Unable to render PDF page.";
+
+    }
+
+}
+
+
+// =========================================
+// Load an Existing PDF from Flask
+// =========================================
+
+async function loadDocument(documentId, filename) {
+
+    status.textContent = "Loading PDF...";
+
+    // Construct the URL for the stored PDF.
+    const documentUrl =
+        `/api/documents/${documentId}/file`;
+
+    // Create a PDF.js loading task.
+    const newLoadingTask = pdfjsLib.getDocument({
+
+        url: documentUrl,
+
+        cMapUrl: new URL(
+            "../vendor/pdfjs/web/cmaps/",
+            import.meta.url
+        ).toString(),
+
+        cMapPacked: true
+
+    });
+
+    // Wait until the PDF is loaded.
+    const newDocument = await newLoadingTask.promise;
+
+    // Cancel any ongoing page rendering.
+    renderRequestId++;
+
+    if (renderTask) {
+        renderTask.cancel();
+        renderTask = null;
+    }
+
+    // Destroy the previous PDF loading task.
+    if (currentLoadingTask) {
+        await currentLoadingTask.destroy();
+    }
+
+    // Update application state.
+    currentLoadingTask = newLoadingTask;
+    pdfDocument = newDocument;
+
+    currentDocumentId = documentId;
+    currentFileName = filename;
+
+    currentPage = 1;
+    currentScale = 1.3;
+
+    // Update viewer information.
+    totalPagesDisplay.textContent =
+        pdfDocument.numPages;
+
+    updateNavigationControls();
+    updateZoomControls();
+
+    // Render the first page.
+    await renderPage(1);
+
+    status.textContent = `Loaded: ${filename}`;
+
+    window.dispatchEvent(
+        new CustomEvent("paperdesk:document-loaded", {
+            detail: {
+                documentId: documentId
+            }
+        })
+    );
+
+    console.log("PDF loaded successfully.");
+    console.log("Document ID:", currentDocumentId);
+    console.log("Total pages:", pdfDocument.numPages);
+}
+
+
+// Make the function accessible to other frontend scripts.
+window.loadDocument = loadDocument;
 
 // =========================================
 // Load Selected PDF
 // =========================================
+
 
 fileInput.addEventListener("change", async function () {
 
@@ -41,78 +315,172 @@ fileInput.addEventListener("change", async function () {
         return;
     }
 
-    // Check file type
-
-    if (file.type !== "application/pdf") {
+    // Validate file
+    if (
+        file.type !== "application/pdf" &&
+        !file.name.toLowerCase().endsWith(".pdf")
+    ) {
         status.textContent = "Please select a valid PDF file.";
+        fileInput.value = "";
         return;
     }
 
     try {
 
-        status.textContent = "Loading PDF...";
+        status.textContent = "Uploading PDF...";
 
-        // Read PDF file
+        // Step 1: Upload PDF to Flask
+        const formData = new FormData();
+        formData.append("pdf", file);
 
-        const fileData = await file.arrayBuffer();
-
-        // Load document using PDF.js
-
-        const loadingTask = pdfjsLib.getDocument({
-            data: new Uint8Array(fileData),
-
-            cMapUrl: new URL(
-                "../vendor/pdfjs/web/cmaps/",
-                import.meta.url
-            ).toString(),
-
-            cMapPacked: true
+        const uploadResponse = await fetch("/api/documents", {
+            method: "POST",
+            body: formData
         });
 
-        const pdf = await loadingTask.promise;
+        const uploadResult = await uploadResponse.json();
 
-        // Retrieve first page
+        if (!uploadResponse.ok) {
+            throw new Error(
+                uploadResult.error || "PDF upload failed."
+            );
+        }
 
-        const page = await pdf.getPage(1);
+        const documentId = uploadResult.document_id;
 
-        // Define rendering scale
+        console.log("Document uploaded:", documentId);
 
-        const scale = 1.3;
-
-        const viewport = page.getViewport({
-            scale: scale
-        });
-
-        // Set canvas dimensions
-
-        canvas.width = viewport.width;
-        canvas.height = viewport.height;
-
-        // Render page
-
-        await page.render({
-            canvasContext: context,
-            viewport: viewport
-        }).promise;
-
-        // Update interface
-
-        canvas.hidden = false;
-        placeholder.hidden = true;
-
-        status.textContent =
-            `${file.name} | Page 1 of ${pdf.numPages}`;
-
-        console.log("PDF loaded successfully.");
-        console.log("Total pages:", pdf.numPages);
+        // Step 2: Construct the stored PDF URL
+        // Load the newly uploaded PDF.
+        await window.loadDocument(
+            documentId,
+            uploadResult.filename
+        );
 
     } catch (error) {
 
         console.error("PDF loading error:", error);
 
         status.textContent =
-            "Unable to load PDF. Check the browser console.";
+            error.message || "Unable to load PDF.";
 
     }
+
+});
+
+
+
+// =========================================
+// Previous Page
+// =========================================
+
+prevButton.addEventListener("click", function () {
+
+    if (currentPage > 1) {
+        renderPage(currentPage - 1);
+    }
+
+});
+
+
+// =========================================
+// Next Page
+// =========================================
+
+nextButton.addEventListener("click", function () {
+
+    if (
+        pdfDocument &&
+        currentPage < pdfDocument.numPages
+    ) {
+        renderPage(currentPage + 1);
+    }
+
+});
+
+
+// =========================================
+// Direct Page Navigation
+// =========================================
+
+pageNumberInput.addEventListener("change", function () {
+
+    if (!pdfDocument) {
+        return;
+    }
+
+    const requestedPage = parseInt(
+        pageNumberInput.value,
+        10
+    );
+
+    if (Number.isNaN(requestedPage)) {
+        pageNumberInput.value = currentPage;
+        return;
+    }
+
+    renderPage(requestedPage);
+
+});
+
+// Zoom In
+
+zoomInButton.addEventListener("click", function () {
+
+    if (currentScale < MAX_SCALE) {
+
+        currentScale = Math.min(
+            currentScale + SCALE_STEP,
+            MAX_SCALE
+        );
+
+        renderPage(currentPage);
+    }
+
+});
+
+
+// Zoom Out
+
+zoomOutButton.addEventListener("click", function () {
+
+    if (currentScale > MIN_SCALE) {
+
+        currentScale = Math.max(
+            currentScale - SCALE_STEP,
+            MIN_SCALE
+        );
+
+        renderPage(currentPage);
+    }
+
+});
+
+// Fit PDF to available width
+
+fitWidthButton.addEventListener("click", async function () {
+
+    if (!pdfDocument) {
+        return;
+    }
+
+    const page = await pdfDocument.getPage(currentPage);
+
+    const viewport = page.getViewport({
+        scale: 1
+    });
+
+    const availableWidth =
+        pdfContainer.clientWidth - 40;
+
+    currentScale = Math.max(
+        MIN_SCALE,
+        Math.min(
+            availableWidth / viewport.width,
+            MAX_SCALE
+        )
+    );
+
+    renderPage(currentPage);
 
 });

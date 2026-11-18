@@ -1,0 +1,57 @@
+
+import sqlite3
+
+from flask import current_app, g
+
+
+def get_db():
+    """
+    Get a database connection for the current application context.
+
+    Reuses an existing connection if one is already available.
+    """
+
+    if "db" not in g:
+
+        database_path = current_app.config["DATABASE"]
+
+        g.db = sqlite3.connect(database_path)
+
+        # Return rows as dictionary-like objects.
+        g.db.row_factory = sqlite3.Row
+
+        # Enable foreign key constraints.
+        g.db.execute("PRAGMA foreign_keys = ON")
+
+    return g.db
+
+
+def close_db(error=None):
+    """
+    Close the database connection at the end of the request.
+    """
+
+    db = g.pop("db", None)
+
+    if db is not None:
+        db.close()
+
+
+def init_db():
+    """
+    Initialize the PaperDesk database schema.
+    """
+
+    db = get_db()
+
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS documents (
+            id TEXT PRIMARY KEY,
+            filename TEXT NOT NULL,
+            storage_path TEXT NOT NULL,
+            file_size INTEGER NOT NULL,
+            uploaded_at TEXT NOT NULL
+        )
+    """)
+
+    db.commit()

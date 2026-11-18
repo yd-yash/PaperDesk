@@ -15,15 +15,14 @@ PaperDesk | Workspace
             <h2>My Library</h2>
         </div>
 
-        <div class="library-content">
+        <div class="library-content" id="library-content">
 
-            <p class="empty-message">
-                Your library is empty.
+            <p class="empty-message" id="library-loading">
+                Loading documents...
             </p>
 
-            <p class="empty-hint">
-                Your PDF documents will appear here.
-            </p>
+            <div class="document-list" id="document-list">
+            </div>
 
         </div>
 
@@ -34,16 +33,106 @@ PaperDesk | Workspace
     <section class="workspace">
 
         
+
         <!-- PDF Reader -->
         <section class="pdf-panel">
 
-            <div class="panel-heading">
+            <!-- PDF Toolbar -->
+            <div class="pdf-toolbar">
 
-                <h2>PDF Reader</h2>
+                <!-- Panel Title -->
+                <div class="pdf-toolbar-title">
+                    <h2>PDF Reader</h2>
+                </div>
 
-                <div class="pdf-controls">
 
-                    <label for="pdf-file-input" class="pdf-upload-button">
+                <!-- Page Navigation -->
+                <div class="pdf-navigation">
+
+                    <button
+                        id="prev-page"
+                        class="pdf-control-button"
+                        type="button"
+                        disabled
+                        title="Previous page"
+                    >
+                        &#10094;
+                    </button>
+
+                    <span class="page-indicator">
+
+                        <input
+                            type="number"
+                            id="page-number"
+                            value="1"
+                            min="1"
+                            disabled
+                        >
+
+                        <span>/</span>
+
+                        <span id="total-pages">0</span>
+
+                    </span>
+
+                    <button
+                        id="next-page"
+                        class="pdf-control-button"
+                        type="button"
+                        disabled
+                        title="Next page"
+                    >
+                        &#10095;
+                    </button>
+
+                </div>
+
+
+                <!-- Zoom Controls -->
+                <div class="pdf-zoom-controls">
+
+                    <button
+                        id="zoom-out"
+                        class="pdf-control-button"
+                        type="button"
+                        disabled
+                        title="Zoom out"
+                    >
+                        &minus;
+                    </button>
+
+                    <span id="zoom-level">100%</span>
+
+                    <button
+                        id="zoom-in"
+                        class="pdf-control-button"
+                        type="button"
+                        disabled
+                        title="Zoom in"
+                    >
+                        +
+                    </button>
+
+                    <button
+                        id="fit-width"
+                        class="pdf-control-button fit-button"
+                        type="button"
+                        disabled
+                        title="Fit to width"
+                    >
+                        Fit
+                    </button>
+
+                </div>
+
+
+                <!-- Open PDF -->
+                <div class="pdf-upload-control">
+
+                    <label
+                        for="pdf-file-input"
+                        class="pdf-upload-button"
+                    >
                         Open PDF
                     </label>
 
@@ -58,6 +147,8 @@ PaperDesk | Workspace
 
             </div>
 
+
+            <!-- PDF Display Area -->
             <div class="pdf-content" id="pdf-container">
 
                 <p id="pdf-placeholder">
@@ -68,6 +159,8 @@ PaperDesk | Workspace
 
             </div>
 
+
+            <!-- PDF Status -->
             <div id="pdf-status" class="pdf-status">
                 No document loaded
             </div>
@@ -76,17 +169,90 @@ PaperDesk | Workspace
 
 
 
-        <!-- Notes Editor -->
-        <section class="notes-panel">
 
-            <div class="panel-heading">
+
+        <!-- Notes Editor -->
+        <section class="notes-panel" id="notes-panel">
+
+            <!-- Notes Header -->
+            <div class="panel-heading notes-heading">
                 <h2>Notes</h2>
+
+                <div class="notes-view-controls">
+                    <button
+                        id="edit-mode-button"
+                        class="notes-view-button active"
+                        type="button"
+                        aria-pressed="true"
+                    >
+                        Edit
+                    </button>
+
+                    <button
+                        id="preview-mode-button"
+                        class="notes-view-button"
+                        type="button"
+                        aria-pressed="false"
+                    >
+                        Preview
+                    </button>
+                </div>
             </div>
 
-            <div class="notes-content">
+            <!-- Markdown Toolbar -->
+            <div class="notes-toolbar" id="notes-toolbar">
 
-                <p>Your Markdown and LaTeX notes will appear here.</p>
+                <button type="button" data-action="bold" title="Bold">
+                    <strong>B</strong>
+                </button>
 
+                <button type="button" data-action="italic" title="Italic">
+                    <em>I</em>
+                </button>
+
+                <button type="button" data-action="heading" title="Heading">
+                    H
+                </button>
+
+                <button type="button" data-action="link" title="Insert link">
+                    Link
+                </button>
+
+                <button type="button" data-action="code" title="Code">
+                    &lt;/&gt;
+                </button>
+
+                <button type="button" data-action="math" title="Insert LaTeX">
+                    ∑
+                </button>
+
+            </div>
+
+            <!-- Editor Workspace -->
+            <div class="notes-workspace">
+
+                <textarea
+                    id="notes-editor"
+                    class="notes-editor"
+                    placeholder="Start writing your notes in Markdown...
+
+        Use # for headings, **bold** for emphasis, and $...$ for inline mathematics."
+                    spellcheck="false"
+                    aria-label="Markdown notes editor"
+                ></textarea>
+
+                <div
+                    id="notes-preview"
+                    class="notes-preview"
+                    hidden
+                ></div>
+
+            </div>
+
+            <!-- Notes Status -->
+            <div class="notes-status">
+                <span id="notes-save-status">Not saved</span>
+                <span id="notes-word-count">0 words</span>
             </div>
 
         </section>

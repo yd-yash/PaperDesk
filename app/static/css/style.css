@@ -144,6 +144,84 @@ body {
 }
 
 
+/* Document List */
+
+.document-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 12px;
+}
+
+
+/* Individual Document */
+
+.document-item {
+
+    display: block;
+    width: 100%;
+
+    padding: 10px 12px;
+
+    background-color: var(--bg-primary);
+    color: var(--text-primary);
+
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+
+    font-size: 12px;
+    font-family: inherit;
+    text-align: left;
+
+    overflow-wrap: anywhere;
+    line-height: 1.5;
+
+    cursor: pointer;
+
+    transition:
+        background-color 0.2s ease,
+        border-color 0.2s ease;
+
+}
+
+
+/* Hover State */
+
+.document-item:hover {
+
+    background-color: var(--bg-hover);
+    border-color: var(--accent-color);
+
+}
+
+
+/* Keyboard Focus */
+
+.document-item:focus-visible {
+
+    outline: 2px solid var(--accent-color);
+    outline-offset: 2px;
+
+}
+
+.document-filename {
+    display: block;
+    overflow-wrap: anywhere;
+    line-height: 1.5;
+}
+
+.document-metadata {
+    display: block;
+    margin-top: 5px;
+    font-size: 10px;
+    color: var(--text-secondary);
+}
+
+.document-item.active {
+    background-color: var(--bg-primary);
+    border-color: var(--accent-color);
+}
+
 .empty-message {
     font-size: 14px;
     color: var(--text-primary);
@@ -248,34 +326,172 @@ body {
 }
 
 
+
 /* =========================================
    Notes Editor
    ========================================= */
 
 .notes-panel {
-
     background-color: var(--bg-panel);
-
     border-left: 1px solid var(--border-color);
 }
 
+/* Respect the hidden attribute inside the Notes panel */
+.notes-panel [hidden] {
+    display: none !important;
+}
 
-.notes-panel .panel-heading {
+.notes-heading {
+    background-color: var(--bg-secondary);
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.notes-view-controls {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.notes-view-button {
+    padding: 6px 12px;
+    border: 1px solid var(--border-color);
+    border-radius: 5px;
+    background-color: transparent;
+    color: var(--text-secondary);
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.notes-view-button:hover {
+    background-color: var(--bg-panel);
+    color: var(--text-primary);
+}
+
+.notes-view-button.active {
+    background-color: #2563eb;
+    border-color: #2563eb;
+    color: #ffffff;
+}
+
+/* Markdown toolbar */
+
+.notes-toolbar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 5px;
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--border-color);
     background-color: var(--bg-secondary);
 }
 
-
-.notes-content {
-
-    flex: 1;
-
-    overflow: auto;
-
-    padding: 20px;
-
-    color: var(--text-secondary);
-    font-size: 14px;
+.notes-toolbar button {
+    min-width: 30px;
+    height: 28px;
+    padding: 0 8px;
+    border: 1px solid var(--border-color);
+    border-radius: 4px;
+    background-color: var(--bg-panel);
+    color: var(--text-primary);
+    cursor: pointer;
+    font-size: 12px;
 }
+
+.notes-toolbar button:hover {
+    background-color: #334155;
+}
+
+/* Editor workspace */
+
+.notes-workspace {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.notes-editor,
+.notes-preview {
+    flex: 1;
+    width: 100%;
+    min-width: 0;
+    min-height: 0;
+    padding: 18px;
+    overflow: auto;
+    border: none;
+    outline: none;
+    background-color: var(--bg-panel);
+    color: var(--text-primary);
+    font-size: 14px;
+    line-height: 1.7;
+}
+
+.notes-editor {
+    resize: none;
+    font-family: "Ubuntu Mono", "Consolas", monospace;
+    tab-size: 4;
+}
+
+.notes-editor::placeholder {
+    color: var(--text-secondary);
+    opacity: 0.7;
+}
+
+.notes-preview {
+    overflow-wrap: anywhere;
+}
+
+.notes-preview h1,
+.notes-preview h2,
+.notes-preview h3 {
+    color: var(--text-primary);
+    margin: 16px 0 10px;
+}
+
+.notes-preview p {
+    margin: 10px 0;
+}
+
+.notes-preview pre {
+    overflow-x: auto;
+    padding: 12px;
+    border-radius: 6px;
+    background-color: var(--bg-secondary);
+}
+
+.notes-preview code {
+    font-family: monospace;
+}
+
+.notes-preview blockquote {
+    margin: 12px 0;
+    padding-left: 12px;
+    border-left: 3px solid #3b82f6;
+    color: var(--text-secondary);
+}
+
+/* Notes status bar */
+
+.notes-status {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 12px;
+    border-top: 1px solid var(--border-color);
+    background-color: var(--bg-secondary);
+    color: var(--text-secondary);
+    font-size: 11px;
+    flex-shrink: 0;
+}
+
+.notes-status span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
 
 
 /* =========================================
