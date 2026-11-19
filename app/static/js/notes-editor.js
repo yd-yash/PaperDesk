@@ -22,6 +22,17 @@ document.addEventListener("DOMContentLoaded", () => {
     let loadRequestId = 0;
     let isLoadingNotes = false;
 
+    // Track unsaved modifications.
+    let hasUnsavedChanges = false;
+
+    // Serialize save operations.
+    let saveQueue = Promise.resolve();
+
+    // Track the most recently saved content.
+    let lastSavedContent = "";
+
+    let documentSwitchQueue = Promise.resolve();
+
     const AUTOSAVE_DELAY = 700;
 
 
@@ -45,47 +56,73 @@ document.addEventListener("DOMContentLoaded", () => {
        Save Notes to Flask
        ----------------------------------------- */
 
-    async function saveNotes() {
-
-        if (!currentDocumentId || isLoadingNotes) {
-            return;
+    async function saveNotes(
+        documentId = currentDocumentId,
+        content = editor.value
+    ) {
+        if (!documentId) {
+            return false;
         }
 
-        const documentId = currentDocumentId;
-        const content = editor.value;
+        const operation = saveQueue.then(async () => {
+            if (currentDocumentId === documentId) {
+                saveStatus.textContent = "Saving...";
+            }
 
-        saveStatus.textContent = "Saving...";
+            try {
+                const response = await fetch(
+                    `/api/documents/${documentId}/notes`,
+                    {
+                        method: "PUT",
+                        headers: {
+                            "Content-Type": "application/json"
+                        },
+                        body: JSON.stringify({ content })
+                    }
+                );
 
-        try {
-
-            const response = await fetch(
-                `/api/documents/${documentId}/notes`,
-                {
-                    method: "PUT",
-                    headers: {
-                        "Content-Type": "application/json"
-                    },
-                    body: JSON.stringify({ content })
+                if (!response.ok) {
+                    throw new Error("Unable to save notes.");
                 }
-            );
 
-            if (!response.ok) {
-                throw new Error("Unable to save notes.");
+                lastSavedContent = content;
+                const draftKey = `paperdesk-draft-${documentId}`;
+
+                if (localStorage.getItem(draftKey) === content) {
+                    localStorage.removeItem(draftKey);
+                }
+
+                if (currentDocumentId === documentId) {
+                    if (editor.value === content) {
+                        hasUnsavedChanges = false;
+                        saveStatus.textContent = "Saved";
+                    } else {
+                        hasUnsavedChanges = true;
+                        saveStatus.textContent = "Unsaved changes";
+                    }
+                }
+
+                return true;
+
+            } catch (error) {
+                console.error("Notes save error:", error);
+
+                if (currentDocumentId === documentId) {
+                    hasUnsavedChanges = true;
+                    saveStatus.textContent = "Save failed";
+                }
+
+                return false;
             }
+        });
 
-            // Do not update status if the user has switched documents.
-            if (currentDocumentId === documentId) {
-                saveStatus.textContent = "Saved";
-            }
+        // Keep the queue usable even if a save operation fails.
+        saveQueue = operation.then(
+            () => undefined,
+            () => undefined
+        );
 
-        } catch (error) {
-
-            console.error("Notes save error:", error);
-
-            if (currentDocumentId === documentId) {
-                saveStatus.textContent = "Save failed";
-            }
-        }
+        return await operation;
     }
 
 
@@ -94,21 +131,18 @@ document.addEventListener("DOMContentLoaded", () => {
        ----------------------------------------- */
 
     async function loadNotes(documentId) {
-
         const requestId = ++loadRequestId;
-
-        clearTimeout(autosaveTimer);
 
         isLoadingNotes = true;
         currentDocumentId = documentId;
 
+        editor.disabled = true;
         editor.value = "";
         updateWordCount();
 
         saveStatus.textContent = "Loading notes...";
 
         try {
-
             const response = await fetch(
                 `/api/documents/${documentId}/notes`
             );
@@ -119,7 +153,6 @@ document.addEventListener("DOMContentLoaded", () => {
 
             const result = await response.json();
 
-            // Ignore outdated requests.
             if (
                 requestId !== loadRequestId ||
                 currentDocumentId !== documentId
@@ -127,14 +160,30 @@ document.addEventListener("DOMContentLoaded", () => {
                 return;
             }
 
-            editor.value = result.content;
+            lastSavedContent = result.content;
+
+            const draftKey = `paperdesk-draft-${documentId}`;
+            const recoveryDraft = localStorage.getItem(draftKey);
+
+            if (recoveryDraft !== null) {
+                editor.value = recoveryDraft;
+            } else {
+                editor.value = result.content;
+            }
 
             updateWordCount();
 
-            saveStatus.textContent = "Saved";
+            hasUnsavedChanges = editor.value !== result.content;
+
+            if (hasUnsavedChanges) {
+                saveStatus.textContent = "Unsaved changes";
+                scheduleAutosave();
+            } else {
+                saveStatus.textContent = "Saved";
+                localStorage.removeItem(draftKey);
+            }
 
         } catch (error) {
-
             console.error("Notes loading error:", error);
 
             if (
@@ -145,11 +194,40 @@ document.addEventListener("DOMContentLoaded", () => {
             }
 
         } finally {
-
             if (requestId === loadRequestId) {
                 isLoadingNotes = false;
+                editor.disabled = false;
             }
         }
+    }
+
+    async function switchDocument(documentId) {
+        const previousDocumentId = currentDocumentId;
+
+        clearTimeout(autosaveTimer);
+
+        // Save the previous document before switching.
+        if (
+            previousDocumentId &&
+            (
+                hasUnsavedChanges ||
+                editor.value !== lastSavedContent
+            )
+        ) {
+            const previousContent = editor.value;
+
+            // Preserve a recovery copy before attempting the server save.
+            localStorage.setItem(
+                `paperdesk-draft-${previousDocumentId}`,
+                previousContent
+            );
+
+            editor.disabled = true;
+
+            await saveNotes(previousDocumentId, previousContent);
+        }
+
+        await loadNotes(documentId);
     }
 
 
@@ -158,8 +236,9 @@ document.addEventListener("DOMContentLoaded", () => {
        ----------------------------------------- */
 
     function scheduleAutosave() {
-
         clearTimeout(autosaveTimer);
+
+        hasUnsavedChanges = true;
 
         autosaveTimer = setTimeout(() => {
             saveNotes();
@@ -351,14 +430,23 @@ document.addEventListener("DOMContentLoaded", () => {
        ----------------------------------------- */
 
     editor.addEventListener("input", () => {
-
         updateWordCount();
 
         if (isLoadingNotes) {
             return;
         }
 
+        hasUnsavedChanges = true;
+
         saveStatus.textContent = "Unsaved changes";
+
+        // Keep a local recovery copy of the latest edits.
+        if (currentDocumentId) {
+            localStorage.setItem(
+                `paperdesk-draft-${currentDocumentId}`,
+                editor.value
+            );
+        }
 
         scheduleAutosave();
     });
@@ -367,14 +455,16 @@ document.addEventListener("DOMContentLoaded", () => {
     /* -----------------------------------------
        Document Selection
        ----------------------------------------- */
-
     window.addEventListener(
         "paperdesk:document-loaded",
         (event) => {
-
             const documentId = event.detail.documentId;
 
-            loadNotes(documentId);
+            documentSwitchQueue = documentSwitchQueue
+                .then(() => switchDocument(documentId))
+                .catch((error) => {
+                    console.error("Document switching error:", error);
+                });
         }
     );
 
