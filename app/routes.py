@@ -176,3 +176,102 @@ def get_document_file(document_id):
         mimetype="application/pdf",
         as_attachment=False
     )
+
+@main.route(
+    "/api/documents/<uuid:document_id>/notes",
+    methods=["GET"]
+)
+def get_document_notes(document_id):
+    """
+    Retrieve notes associated with a document.
+    """
+
+    db = get_db()
+
+    # Check whether the document exists.
+    document = db.execute(
+        "SELECT id FROM documents WHERE id = ?",
+        (str(document_id),)
+    ).fetchone()
+
+    if document is None:
+        return jsonify({"error": "Document not found."}), 404
+
+    # Retrieve its notes.
+    notes = db.execute(
+        """
+        SELECT content, updated_at
+        FROM notes
+        WHERE document_id = ?
+        """,
+        (str(document_id),)
+    ).fetchone()
+
+    if notes is None:
+        return jsonify({
+            "document_id": str(document_id),
+            "content": "",
+            "updated_at": None
+        }), 200
+
+    return jsonify({
+        "document_id": str(document_id),
+        "content": notes["content"],
+        "updated_at": notes["updated_at"]
+    }), 200
+
+
+@main.route(
+    "/api/documents/<uuid:document_id>/notes",
+    methods=["PUT"]
+)
+def save_document_notes(document_id):
+    """
+    Save or update notes associated with a document.
+    """
+
+    db = get_db()
+
+    # Check whether the document exists.
+    document = db.execute(
+        "SELECT id FROM documents WHERE id = ?",
+        (str(document_id),)
+    ).fetchone()
+
+    if document is None:
+        return jsonify({"error": "Document not found."}), 404
+
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict) or not isinstance(
+        data.get("content"), str
+    ):
+        return jsonify({
+            "error": "A valid notes content string is required."
+        }), 400
+
+    content = data["content"]
+
+    updated_at = datetime.now(timezone.utc).isoformat()
+
+    db.execute(
+        """
+        INSERT INTO notes (document_id, content, updated_at)
+        VALUES (?, ?, ?)
+        ON CONFLICT(document_id)
+        DO UPDATE SET
+            content = excluded.content,
+            updated_at = excluded.updated_at
+        """,
+        (str(document_id), content, updated_at)
+    )
+
+    db.commit()
+
+    return jsonify({
+        "message": "Notes saved successfully.",
+        "document_id": str(document_id),
+        "updated_at": updated_at
+    }), 200
+
+

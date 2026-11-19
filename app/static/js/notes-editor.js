@@ -15,45 +15,14 @@ document.addEventListener("DOMContentLoaded", () => {
     const saveStatus = document.getElementById("notes-save-status");
     const wordCount = document.getElementById("notes-word-count");
 
-    const STORAGE_KEY = "paperdesk-notes";
-
-    let autosaveTimer = null;
-
-    // Stop if the Notes Editor is not present.
     if (!editor) return;
 
-    /* -----------------------------------------
-    Local Autosave
-    ----------------------------------------- */
+    let currentDocumentId = null;
+    let autosaveTimer = null;
+    let loadRequestId = 0;
+    let isLoadingNotes = false;
 
-    function saveNotes() {
-        try {
-            localStorage.setItem(STORAGE_KEY, editor.value);
-            saveStatus.textContent = "Saved locally";
-        } catch (error) {
-            console.error("Failed to save notes:", error);
-            saveStatus.textContent = "Save failed";
-        }
-    }
-
-    function restoreNotes() {
-        try {
-            const savedNotes = localStorage.getItem(STORAGE_KEY);
-
-            if (savedNotes !== null) {
-                editor.value = savedNotes;
-                saveStatus.textContent = "Restored";
-                return true;
-            }
-
-            return false;
-
-        } catch (error) {
-            console.error("Failed to restore notes:", error);
-            saveStatus.textContent = "Restore failed";
-            return false;
-        }
-    }
+    const AUTOSAVE_DELAY = 700;
 
 
     /* -----------------------------------------
@@ -73,10 +42,140 @@ document.addEventListener("DOMContentLoaded", () => {
 
 
     /* -----------------------------------------
+       Save Notes to Flask
+       ----------------------------------------- */
+
+    async function saveNotes() {
+
+        if (!currentDocumentId || isLoadingNotes) {
+            return;
+        }
+
+        const documentId = currentDocumentId;
+        const content = editor.value;
+
+        saveStatus.textContent = "Saving...";
+
+        try {
+
+            const response = await fetch(
+                `/api/documents/${documentId}/notes`,
+                {
+                    method: "PUT",
+                    headers: {
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify({ content })
+                }
+            );
+
+            if (!response.ok) {
+                throw new Error("Unable to save notes.");
+            }
+
+            // Do not update status if the user has switched documents.
+            if (currentDocumentId === documentId) {
+                saveStatus.textContent = "Saved";
+            }
+
+        } catch (error) {
+
+            console.error("Notes save error:", error);
+
+            if (currentDocumentId === documentId) {
+                saveStatus.textContent = "Save failed";
+            }
+        }
+    }
+
+
+    /* -----------------------------------------
+       Load Notes from Flask
+       ----------------------------------------- */
+
+    async function loadNotes(documentId) {
+
+        const requestId = ++loadRequestId;
+
+        clearTimeout(autosaveTimer);
+
+        isLoadingNotes = true;
+        currentDocumentId = documentId;
+
+        editor.value = "";
+        updateWordCount();
+
+        saveStatus.textContent = "Loading notes...";
+
+        try {
+
+            const response = await fetch(
+                `/api/documents/${documentId}/notes`
+            );
+
+            if (!response.ok) {
+                throw new Error("Unable to load notes.");
+            }
+
+            const result = await response.json();
+
+            // Ignore outdated requests.
+            if (
+                requestId !== loadRequestId ||
+                currentDocumentId !== documentId
+            ) {
+                return;
+            }
+
+            editor.value = result.content;
+
+            updateWordCount();
+
+            saveStatus.textContent = "Saved";
+
+        } catch (error) {
+
+            console.error("Notes loading error:", error);
+
+            if (
+                requestId === loadRequestId &&
+                currentDocumentId === documentId
+            ) {
+                saveStatus.textContent = "Load failed";
+            }
+
+        } finally {
+
+            if (requestId === loadRequestId) {
+                isLoadingNotes = false;
+            }
+        }
+    }
+
+
+    /* -----------------------------------------
+       Autosave
+       ----------------------------------------- */
+
+    function scheduleAutosave() {
+
+        clearTimeout(autosaveTimer);
+
+        autosaveTimer = setTimeout(() => {
+            saveNotes();
+        }, AUTOSAVE_DELAY);
+    }
+
+
+    /* -----------------------------------------
        Insert / Wrap Selected Text
        ----------------------------------------- */
 
-    function insertAroundSelection(before, after = before, placeholder = "text") {
+    function insertAroundSelection(
+        before,
+        after = before,
+        placeholder = "text"
+    ) {
 
         const start = editor.selectionStart;
         const end = editor.selectionEnd;
@@ -88,15 +187,19 @@ document.addEventListener("DOMContentLoaded", () => {
 
         editor.setRangeText(replacement, start, end, "select");
 
-        // Place the cursor inside the formatting.
         if (!selectedText) {
             editor.selectionStart = start + before.length;
-            editor.selectionEnd = start + before.length + placeholder.length;
+            editor.selectionEnd =
+                start + before.length + placeholder.length;
         }
 
         editor.focus();
+
         updateWordCount();
-        editor.dispatchEvent(new Event("input", { bubbles: true }));
+
+        editor.dispatchEvent(
+            new Event("input", { bubbles: true })
+        );
     }
 
 
@@ -110,9 +213,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
         if (!button) return;
 
-        const action = button.dataset.action;
-
-        switch (action) {
+        switch (button.dataset.action) {
 
             case "bold":
                 insertAroundSelection("**", "**", "bold text");
@@ -125,17 +226,34 @@ document.addEventListener("DOMContentLoaded", () => {
             case "heading": {
 
                 const start = editor.selectionStart;
-                const lineStart = editor.value.lastIndexOf("\n", start - 1) + 1;
 
-                editor.setRangeText("## ", lineStart, lineStart, "end");
+                const lineStart =
+                    editor.value.lastIndexOf("\n", start - 1) + 1;
+
+                editor.setRangeText(
+                    "## ",
+                    lineStart,
+                    lineStart,
+                    "end"
+                );
+
                 editor.focus();
-                editor.dispatchEvent(new Event("input", { bubbles: true }));
+
+                editor.dispatchEvent(
+                    new Event("input", { bubbles: true })
+                );
+
                 updateWordCount();
+
                 break;
             }
 
             case "link":
-                insertAroundSelection("[", "](https://example.com)", "link text");
+                insertAroundSelection(
+                    "[",
+                    "](https://example.com)",
+                    "link text"
+                );
                 break;
 
             case "code":
@@ -146,16 +264,12 @@ document.addEventListener("DOMContentLoaded", () => {
                 insertAroundSelection("$", "$", "x^2");
                 break;
         }
-
-        saveStatus.textContent = "Unsaved changes";
     });
 
 
-
     /* -----------------------------------------
-       Markdown Preview Rendering
+       Markdown Preview
        ----------------------------------------- */
-
 
     function renderPreview() {
 
@@ -166,27 +280,25 @@ document.addEventListener("DOMContentLoaded", () => {
             return;
         }
 
-        // 1. Convert Markdown to HTML.
         const rawHTML = marked.parse(markdown);
 
-        // 2. Sanitize the HTML.
         const safeHTML = DOMPurify.sanitize(rawHTML);
 
-        // 3. Insert sanitized HTML into the preview.
         preview.innerHTML = safeHTML;
 
-        // 4. Render LaTeX mathematics.
         renderMathInElement(preview, {
+
             delimiters: [
                 { left: "$$", right: "$$", display: true },
                 { left: "$", right: "$", display: false }
             ],
+
             throwOnError: false,
             trust: false,
             strict: "ignore"
+
         });
     }
-
 
 
     /* -----------------------------------------
@@ -208,16 +320,30 @@ document.addEventListener("DOMContentLoaded", () => {
         editButton.classList.toggle("active", !isPreview);
         previewButton.classList.toggle("active", isPreview);
 
-        editButton.setAttribute("aria-pressed", String(!isPreview));
-        previewButton.setAttribute("aria-pressed", String(isPreview));
+        editButton.setAttribute(
+            "aria-pressed",
+            String(!isPreview)
+        );
+
+        previewButton.setAttribute(
+            "aria-pressed",
+            String(isPreview)
+        );
 
         if (!isPreview) {
             editor.focus();
         }
     }
 
-    editButton.addEventListener("click", () => setMode("edit"));
-    previewButton.addEventListener("click", () => setMode("preview"));
+    editButton.addEventListener(
+        "click",
+        () => setMode("edit")
+    );
+
+    previewButton.addEventListener(
+        "click",
+        () => setMode("preview")
+    );
 
 
     /* -----------------------------------------
@@ -226,26 +352,41 @@ document.addEventListener("DOMContentLoaded", () => {
 
     editor.addEventListener("input", () => {
 
-    updateWordCount();
-    saveStatus.textContent = "Unsaved changes";
+        updateWordCount();
 
-    clearTimeout(autosaveTimer);
+        if (isLoadingNotes) {
+            return;
+        }
 
-    autosaveTimer = setTimeout(() => {
-        saveNotes();
-    }, 500);
+        saveStatus.textContent = "Unsaved changes";
 
-});
+        scheduleAutosave();
+    });
 
 
     /* -----------------------------------------
-   Initial State
-   ----------------------------------------- */
+       Document Selection
+       ----------------------------------------- */
 
-    const notesRestored = restoreNotes();
+    window.addEventListener(
+        "paperdesk:document-loaded",
+        (event) => {
+
+            const documentId = event.detail.documentId;
+
+            loadNotes(documentId);
+        }
+    );
+
+
+    /* -----------------------------------------
+       Initial State
+       ----------------------------------------- */
+
+    editor.value = "";
+
     updateWordCount();
 
-    if (!notesRestored) {
-        saveStatus.textContent = "Ready";
-    }
+    saveStatus.textContent = "Select a PDF to view its notes.";
+
 });

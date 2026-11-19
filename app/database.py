@@ -1,4 +1,3 @@
-
 import sqlite3
 
 from flask import current_app, g
@@ -37,6 +36,7 @@ def close_db(error=None):
         db.close()
 
 
+
 def init_db():
     """
     Initialize the PaperDesk database schema.
@@ -44,6 +44,7 @@ def init_db():
 
     db = get_db()
 
+    # Documents table.
     db.execute("""
         CREATE TABLE IF NOT EXISTS documents (
             id TEXT PRIMARY KEY,
@@ -54,4 +55,18 @@ def init_db():
         )
     """)
 
+    # Notes table.
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS notes (
+            document_id TEXT PRIMARY KEY,
+            content TEXT NOT NULL DEFAULT '',
+            updated_at TEXT NOT NULL,
+
+            FOREIGN KEY (document_id)
+                REFERENCES documents(id)
+                ON DELETE CASCADE
+        )
+    """)
+
     db.commit()
+
