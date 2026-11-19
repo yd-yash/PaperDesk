@@ -55,6 +55,26 @@ def init_db():
         )
     """)
 
+    # Add display_name to existing databases if it does not exist.
+    columns = db.execute(
+        "PRAGMA table_info(documents)"
+    ).fetchall()
+
+    column_names = [column["name"] for column in columns]
+
+    if "display_name" not in column_names:
+        db.execute("""
+            ALTER TABLE documents
+            ADD COLUMN display_name TEXT NOT NULL DEFAULT ''
+        """)
+
+    # Initialize display names for existing documents.
+    db.execute("""
+        UPDATE documents
+        SET display_name = filename
+        WHERE display_name = ''
+    """)
+
     # Notes table.
     db.execute("""
         CREATE TABLE IF NOT EXISTS notes (

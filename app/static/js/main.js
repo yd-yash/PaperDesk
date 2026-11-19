@@ -45,9 +45,8 @@ const documentList = document.getElementById("document-list");
 
 // Fetch documents from Flask
 async function fetchDocuments() {
-
     try {
-
+        libraryLoading.hidden = false;
         libraryLoading.textContent = "Loading documents...";
 
         const response = await fetch("/api/documents");
@@ -58,36 +57,33 @@ async function fetchDocuments() {
 
         const result = await response.json();
 
-        // Clear the previous document list.
         documentList.innerHTML = "";
 
-        // Handle an empty library.
         if (result.total === 0) {
-
             libraryLoading.textContent = "Your library is empty.";
             return;
-
         }
 
         libraryLoading.hidden = true;
 
-        
-        // Create a library item for every document.
         result.documents.forEach(function (item) {
+            // Container for the document and its actions.
+            const documentItem = document.createElement("div");
 
-            // Main document button.
-            const documentItem = document.createElement("button");
-
-            documentItem.type = "button";
             documentItem.className = "document-item";
             documentItem.dataset.documentId = item.id;
 
-            // Document filename.
+            // Button to open the PDF.
+            const openButton = document.createElement("button");
+
+            openButton.type = "button";
+            openButton.className = "document-open-button";
+            openButton.dataset.documentId = item.id;
+
             const filename = document.createElement("span");
             filename.className = "document-filename";
-            filename.textContent = item.filename;
+            filename.textContent = item.display_name || item.filename;
 
-            // Format file size.
             const fileSize = document.createElement("span");
             fileSize.className = "document-metadata";
 
@@ -97,45 +93,92 @@ async function fetchDocuments() {
                 ? `${(sizeInKB / 1024).toFixed(2)} MB`
                 : `${sizeInKB.toFixed(1)} KB`;
 
-            // Short ID helps distinguish duplicate filenames.
             fileSize.textContent =
                 `${formattedSize} · ${item.id.slice(0, 8)}`;
 
-            documentItem.appendChild(filename);
-            documentItem.appendChild(fileSize);
+            openButton.appendChild(filename);
+            openButton.appendChild(fileSize);
 
-            // Open the selected PDF.
-            documentItem.addEventListener("click", async function () {
-
+            openButton.addEventListener("click", async function () {
                 try {
-
                     await window.loadDocument(
                         item.id,
-                        item.filename
+                        item.display_name || item.filename
                     );
-
                 } catch (error) {
-
                     console.error("Unable to open document:", error);
-
                 }
-
             });
 
-            documentList.appendChild(documentItem);
+            // Rename button.
+            const renameButton = document.createElement("button");
 
+            renameButton.type = "button";
+            renameButton.className = "document-rename-button";
+            renameButton.textContent = "Rename";
+            renameButton.title = "Rename document";
+
+            renameButton.addEventListener("click", async function () {
+                const currentName = item.display_name || item.filename;
+
+                const newName = window.prompt(
+                    "Enter a new display name:",
+                    currentName
+                );
+
+                if (newName === null) {
+                    return;
+                }
+
+                try {
+                    const renameResponse = await fetch(
+                        `/api/documents/${item.id}/rename`,
+                        {
+                            method: "PATCH",
+                            headers: {
+                                "Content-Type": "application/json"
+                            },
+                            body: JSON.stringify({
+                                display_name: newName
+                            })
+                        }
+                    );
+
+                    const renameResult = await renameResponse.json();
+
+                    if (!renameResponse.ok) {
+                        throw new Error(
+                            renameResult.error || "Unable to rename document."
+                        );
+                    }
+
+                    await fetchDocuments();
+
+                } catch (error) {
+                    console.error("Document rename error:", error);
+                    window.alert(error.message);
+                }
+            });
+
+            documentItem.appendChild(openButton);
+            documentItem.appendChild(renameButton);
+
+            documentList.appendChild(documentItem);
         });
 
     } catch (error) {
-
         console.error("Document library error:", error);
 
+        libraryLoading.hidden = false;
         libraryLoading.textContent =
             "Unable to load your documents.";
-
     }
-
 }
+
+window.addEventListener("paperdesk:document-uploaded", async (event) => {
+    await fetchDocuments();
+    updateSelectedDocument(event.detail.documentId);
+});
 
 // =========================================
 // Currently Selected Document

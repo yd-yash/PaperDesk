@@ -37,7 +37,7 @@ def list_documents():
 
     documents = db.execute(
         """
-        SELECT id, filename, file_size, uploaded_at
+        SELECT id, filename, display_name, file_size, uploaded_at
         FROM documents
         ORDER BY uploaded_at DESC
         """
@@ -49,6 +49,7 @@ def list_documents():
                 "id": document["id"],
                 "filename": document["filename"],
                 "file_size": document["file_size"],
+                "display_name": document["display_name"],
                 "uploaded_at": document["uploaded_at"]
             }
             for document in documents
@@ -56,6 +57,55 @@ def list_documents():
         "total": len(documents)
     }), 200
 
+@main.route(
+    "/api/documents/<uuid:document_id>/rename",
+    methods=["PATCH"]
+)
+def rename_document(document_id):
+    """Update a document's display name."""
+
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return jsonify({"error": "Invalid request body."}), 400
+
+    display_name = data.get("display_name")
+
+    if not isinstance(display_name, str):
+        return jsonify({"error": "A valid display name is required."}), 400
+
+    display_name = display_name.strip()
+
+    if not display_name:
+        return jsonify({"error": "Display name cannot be empty."}), 400
+
+    if len(display_name) > 255:
+        return jsonify({"error": "Display name must be 255 characters or fewer."}), 400
+
+    if "/" in display_name or "\\" in display_name:
+        return jsonify({"error": "Display name cannot contain path separators."}), 400
+
+    db = get_db()
+
+    cursor = db.execute(
+        """
+        UPDATE documents
+        SET display_name = ?
+        WHERE id = ?
+        """,
+        (display_name, str(document_id))
+    )
+
+    if cursor.rowcount == 0:
+        return jsonify({"error": "Document not found."}), 404
+
+    db.commit()
+
+    return jsonify({
+        "message": "Document renamed successfully.",
+        "document_id": str(document_id),
+        "display_name": display_name
+    }), 200
 
 @main.route("/api/documents", methods=["POST"])
 def upload_document():
@@ -113,11 +163,13 @@ def upload_document():
         db.execute(
             """
             INSERT INTO documents
-                (id, filename, storage_path, file_size, uploaded_at)
-            VALUES (?, ?, ?, ?, ?)
+                (id, filename, display_name, storage_path,
+                 file_size, uploaded_at)
+            VALUES (?, ?, ?, ?, ?, ?)
             """,
             (
                 document_id,
+                filename,
                 filename,
                 relative_storage_path,
                 file_size,

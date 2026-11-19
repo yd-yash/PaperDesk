@@ -357,6 +357,13 @@ fileInput.addEventListener("change", async function () {
             uploadResult.filename
         );
 
+        // Notify the library that a new document was uploaded.
+        window.dispatchEvent(
+            new CustomEvent("paperdesk:document-uploaded", {
+                detail: { documentId }
+            })
+        );
+
     } catch (error) {
 
         console.error("PDF loading error:", error);

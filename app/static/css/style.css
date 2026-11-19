@@ -154,44 +154,81 @@ body {
 }
 
 
-/* Individual Document */
+/* Individual Document Container */
 
 .document-item {
-
-    display: block;
+    display: flex;
+    align-items: stretch;
+    gap: 6px;
     width: 100%;
-
-    padding: 10px 12px;
+    padding: 6px;
 
     background-color: var(--bg-primary);
-    color: var(--text-primary);
-
     border: 1px solid var(--border-color);
     border-radius: 6px;
+
+    transition:
+        background-color 0.2s ease,
+        border-color 0.2s ease;
+}
+
+/* PDF Open Button */
+
+.document-open-button {
+    flex: 1;
+    min-width: 0;
+    padding: 4px 6px;
+
+    background: transparent;
+    color: var(--text-primary);
+    border: none;
 
     font-size: 12px;
     font-family: inherit;
     text-align: left;
 
-    overflow-wrap: anywhere;
-    line-height: 1.5;
-
     cursor: pointer;
-
-    transition:
-        background-color 0.2s ease,
-        border-color 0.2s ease;
-
 }
 
+.document-open-button:hover {
+    color: var(--accent-color);
+}
 
-/* Hover State */
+.document-open-button:focus-visible {
+    outline: 2px solid var(--accent-color);
+    outline-offset: 2px;
+    border-radius: 4px;
+}
 
-.document-item:hover {
+/* Rename Button */
 
-    background-color: var(--bg-hover);
+.document-rename-button {
+    align-self: center;
+    flex-shrink: 0;
+
+    padding: 5px 7px;
+
+    background: transparent;
+    color: var(--text-secondary);
+
+    border: 1px solid var(--border-color);
+    border-radius: 4px;
+
+    font-size: 10px;
+    font-family: inherit;
+
+    cursor: pointer;
+}
+
+.document-rename-button:hover {
+    color: var(--text-primary);
     border-color: var(--accent-color);
+    background-color: var(--bg-hover);
+}
 
+.document-rename-button:focus-visible {
+    outline: 2px solid var(--accent-color);
+    outline-offset: 2px;
 }
 
 
