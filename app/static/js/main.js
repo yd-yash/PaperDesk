@@ -42,6 +42,48 @@ libraryToggle.addEventListener("click", function () {
 const libraryLoading = document.getElementById("library-loading");
 const documentList = document.getElementById("document-list");
 
+const documentSearch = document.getElementById("document-search");
+const clearSearchButton = document.getElementById("clear-search");
+const searchEmptyMessage = document.getElementById("search-empty-message");
+
+
+// =========================================
+// Document Search
+// =========================================
+
+function filterDocuments() {
+
+    const query = documentSearch.value.trim().toLowerCase();
+
+    const documentItems = documentList.querySelectorAll(
+        ".document-item"
+    );
+
+    let visibleCount = 0;
+
+    documentItems.forEach(function (item) {
+
+        const filename = item.dataset.filename || "";
+        const displayName = item.dataset.displayName || "";
+
+        const matches =
+            filename.includes(query) ||
+            displayName.includes(query);
+
+        item.hidden = !matches;
+
+        if (matches) {
+            visibleCount++;
+        }
+
+    });
+
+    clearSearchButton.hidden = query.length === 0;
+
+    searchEmptyMessage.hidden =
+        query.length === 0 || visibleCount > 0;
+
+}
 
 // Fetch documents from Flask
 async function fetchDocuments() {
@@ -61,6 +103,7 @@ async function fetchDocuments() {
 
         if (result.total === 0) {
             libraryLoading.textContent = "Your library is empty.";
+            searchEmptyMessage.hidden = true;
             return;
         }
 
@@ -72,6 +115,9 @@ async function fetchDocuments() {
 
             documentItem.className = "document-item";
             documentItem.dataset.documentId = item.id;
+            documentItem.dataset.filename = item.filename.toLowerCase();
+            documentItem.dataset.displayName =
+                (item.display_name || item.filename).toLowerCase();
 
             // Button to open the PDF.
             const openButton = document.createElement("button");
@@ -233,6 +279,8 @@ async function fetchDocuments() {
             documentList.appendChild(documentItem);
         });
 
+        filterDocuments();
+
     } catch (error) {
         console.error("Document library error:", error);
 
@@ -284,3 +332,16 @@ window.addEventListener("paperdesk:document-loaded", function (event) {
 // Fetch documents when PaperDesk opens.
 fetchDocuments();
 
+// Filter documents while typing.
+documentSearch.addEventListener("input", filterDocuments);
+
+// Clear the current search.
+clearSearchButton.addEventListener("click", function () {
+
+    documentSearch.value = "";
+
+    filterDocuments();
+
+    documentSearch.focus();
+
+});

@@ -15,14 +15,51 @@ PaperDesk | Workspace
             <h2>My Library</h2>
         </div>
 
+        
         <div class="library-content" id="library-content">
 
+            <!-- Document Search -->
+            <div class="library-search">
+
+                <input
+                    type="search"
+                    id="document-search"
+                    class="document-search-input"
+                    placeholder="Search documents..."
+                    aria-label="Search documents"
+                    autocomplete="off"
+                >
+
+                <button
+                    type="button"
+                    id="clear-search"
+                    class="clear-search-button"
+                    title="Clear search"
+                    aria-label="Clear search"
+                    hidden
+                >
+                    &times;
+                </button>
+
+            </div>
+
+            <!-- Library Status -->
             <p class="empty-message" id="library-loading">
                 Loading documents...
             </p>
 
+            <!-- Document List -->
             <div class="document-list" id="document-list">
             </div>
+
+            <!-- Search Empty State -->
+            <p
+                class="empty-message"
+                id="search-empty-message"
+                hidden
+            >
+                No matching documents found.
+            </p>
 
         </div>
 
