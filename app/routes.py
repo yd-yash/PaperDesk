@@ -107,6 +107,74 @@ def rename_document(document_id):
         "display_name": display_name
     }), 200
 
+
+@main.route(
+    "/api/documents/<uuid:document_id>",
+    methods=["DELETE"]
+)
+def delete_document(document_id):
+    """Delete a document, its PDF, and its associated notes."""
+
+    db = get_db()
+
+    document = db.execute(
+        """
+        SELECT id, storage_path
+        FROM documents
+        WHERE id = ?
+        """,
+        (str(document_id),)
+    ).fetchone()
+
+    if document is None:
+        return jsonify({"error": "Document not found."}), 404
+
+    project_directory = os.path.abspath(
+        os.path.join(current_app.root_path, "..")
+    )
+
+    storage_directory = os.path.abspath(
+        os.path.join(project_directory, "storage", "pdfs")
+    )
+
+    file_path = os.path.abspath(
+        os.path.join(project_directory, document["storage_path"])
+    )
+
+    if os.path.commonpath([storage_directory, file_path]) != storage_directory:
+        return jsonify({"error": "Invalid document storage path."}), 500
+
+    if not os.path.isfile(file_path):
+        return jsonify({"error": "PDF file is missing from storage."}), 404
+
+    try:
+        # Remove the physical file first.
+        os.remove(file_path)
+
+        # Then delete the database record.
+        # ON DELETE CASCADE removes the associated notes.
+        db.execute(
+            "DELETE FROM documents WHERE id = ?",
+            (str(document_id),)
+        )
+
+        db.commit()
+
+    except Exception:
+        db.rollback()
+        current_app.logger.exception(
+            "Document deletion failed: %s",
+            document_id
+        )
+
+        return jsonify({"error": "Unable to delete document."}), 500
+
+    return jsonify({
+        "message": "Document deleted successfully.",
+        "document_id": str(document_id)
+    }), 200
+
+
 @main.route("/api/documents", methods=["POST"])
 def upload_document():
     """

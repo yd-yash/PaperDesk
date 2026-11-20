@@ -160,8 +160,75 @@ async function fetchDocuments() {
                 }
             });
 
+
+            // Delete button.
+            const deleteButton = document.createElement("button");
+
+            deleteButton.type = "button";
+            deleteButton.className = "document-delete-button";
+            deleteButton.textContent = "Delete";
+            deleteButton.title = "Delete document";
+
+            deleteButton.addEventListener("click", async function () {
+                const documentName = item.display_name || item.filename;
+
+                const confirmed = window.confirm(
+                    `Delete "${documentName}"?\n\n` +
+                    "This will permanently delete the PDF and its notes."
+                );
+
+                if (!confirmed) {
+                    return;
+                }
+
+                deleteButton.disabled = true;
+                deleteButton.textContent = "Deleting...";
+
+                try {
+                    // Wait for any pending notes save to finish.
+                    if (window.prepareDocumentDeletion) {
+                        await window.prepareDocumentDeletion(item.id);
+                    }
+
+                    const deleteResponse = await fetch(
+                        `/api/documents/${item.id}`,
+                        { method: "DELETE" }
+                    );
+
+                    const deleteResult = await deleteResponse.json();
+
+                    if (!deleteResponse.ok) {
+                        throw new Error(
+                            deleteResult.error || "Unable to delete document."
+                        );
+                    }
+
+                    // Notify the viewer and notes editor.
+                    window.dispatchEvent(
+                        new CustomEvent("paperdesk:document-deleted", {
+                            detail: { documentId: item.id }
+                        })
+                    );
+
+                    // Refresh the library.
+                    await fetchDocuments();
+
+                } catch (error) {
+                    console.error("Document deletion error:", error);
+                    window.alert(error.message);
+
+                    if (window.cancelDocumentDeletion) {
+                        window.cancelDocumentDeletion(item.id);
+                    }
+
+                    deleteButton.disabled = false;
+                    deleteButton.textContent = "Delete";
+                }
+            });
+
             documentItem.appendChild(openButton);
             documentItem.appendChild(renameButton);
+            documentItem.appendChild(deleteButton);
 
             documentList.appendChild(documentItem);
         });

@@ -232,6 +232,76 @@ document.addEventListener("DOMContentLoaded", () => {
 
 
     /* -----------------------------------------
+       Document Deletion Coordination
+       ----------------------------------------- */
+
+    window.prepareDocumentDeletion = async function (documentId) {
+
+        if (currentDocumentId !== documentId) {
+            return;
+        }
+
+        // Stop any scheduled autosave.
+        clearTimeout(autosaveTimer);
+
+        // Wait for an already-running or queued save.
+        await saveQueue;
+    };
+
+
+    window.cancelDocumentDeletion = function (documentId) {
+
+        if (currentDocumentId !== documentId) {
+            return;
+        }
+
+        // Resume autosaving if deletion failed.
+        if (
+            hasUnsavedChanges ||
+            editor.value !== lastSavedContent
+        ) {
+            scheduleAutosave();
+        }
+    };
+
+
+    window.addEventListener(
+        "paperdesk:document-deleted",
+        (event) => {
+
+            const documentId = event.detail.documentId;
+
+            if (currentDocumentId !== documentId) {
+                return;
+            }
+
+            // Invalidate any pending notes-loading request.
+            loadRequestId++;
+
+            clearTimeout(autosaveTimer);
+
+            // Remove the local recovery draft.
+            localStorage.removeItem(
+                `paperdesk-draft-${documentId}`
+            );
+
+            // Clear the editor state.
+            currentDocumentId = null;
+            hasUnsavedChanges = false;
+            lastSavedContent = "";
+
+            editor.value = "";
+            editor.disabled = true;
+
+            updateWordCount();
+
+            saveStatus.textContent = "Select a PDF to view its notes.";
+
+            isLoadingNotes = false;
+        }
+    );
+
+    /* -----------------------------------------
        Autosave
        ----------------------------------------- */
 

@@ -302,6 +302,83 @@ async function loadDocument(documentId, filename) {
 // Make the function accessible to other frontend scripts.
 window.loadDocument = loadDocument;
 
+
+/* =========================================
+   Clear Deleted Document
+   ========================================= */
+
+window.clearDeletedDocument = async function (documentId) {
+
+    // Only clear the PDF if the deleted document is open.
+    if (currentDocumentId !== documentId) {
+        return;
+    }
+
+    // Invalidate pending render requests.
+    renderRequestId++;
+
+    // Cancel any active rendering task.
+    if (renderTask) {
+        try {
+            renderTask.cancel();
+        } catch (error) {
+            console.warn("Unable to cancel render task:", error);
+        }
+
+        renderTask = null;
+    }
+
+    // Release the PDF.js loading task.
+    if (currentLoadingTask) {
+        try {
+            await currentLoadingTask.destroy();
+        } catch (error) {
+            console.warn("Unable to destroy PDF loading task:", error);
+        }
+
+        currentLoadingTask = null;
+    }
+
+    pdfDocument = null;
+    currentDocumentId = null;
+    currentFileName = "";
+    currentPage = 1;
+
+    // Clear the PDF canvas.
+    canvas.width = 0;
+    canvas.height = 0;
+    canvas.hidden = true;
+
+    // Reset navigation.
+    pageNumberInput.value = "";
+    pageNumberInput.disabled = true;
+
+    totalPagesDisplay.textContent = "0";
+
+    prevButton.disabled = true;
+    nextButton.disabled = true;
+
+    // Reset zoom controls.
+    currentScale = 1.3;
+    updateZoomControls();
+
+    // Show the empty viewer.
+    placeholder.hidden = false;
+    status.textContent = "No document selected.";
+
+    console.log("Deleted document cleared from PDF viewer.");
+};
+
+
+// Listen for document deletion.
+window.addEventListener(
+    "paperdesk:document-deleted",
+    async (event) => {
+        await window.clearDeletedDocument(event.detail.documentId);
+    }
+);
+
+
 // =========================================
 // Load Selected PDF
 // =========================================
