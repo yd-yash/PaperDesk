@@ -46,6 +46,11 @@ const documentSearch = document.getElementById("document-search");
 const clearSearchButton = document.getElementById("clear-search");
 const searchEmptyMessage = document.getElementById("search-empty-message");
 
+const bookmarkPanel = document.getElementById("bookmark-panel");
+const bookmarkCount = document.getElementById("bookmark-count");
+const bookmarkList = document.getElementById("bookmark-list");
+const bookmarkEmptyMessage = document.getElementById("bookmark-empty-message");
+const addBookmarkButton = document.getElementById("add-bookmark-button");
 
 // =========================================
 // Document Search
@@ -84,6 +89,366 @@ function filterDocuments() {
         query.length === 0 || visibleCount > 0;
 
 }
+
+
+// =========================================
+// PDF Bookmark Management
+// =========================================
+
+let currentBookmarksDocumentId = null;
+let currentBookmarks = [];
+
+
+function updateBookmarkCount() {
+    bookmarkCount.textContent = currentBookmarks.length;
+}
+
+
+function updateBookmarkEmptyMessage() {
+
+    if (!currentBookmarksDocumentId) {
+        bookmarkEmptyMessage.textContent =
+            "Open a PDF to view its bookmarks.";
+        bookmarkEmptyMessage.hidden = false;
+        return;
+    }
+
+    bookmarkEmptyMessage.textContent =
+        "No bookmarks for this document yet.";
+
+    bookmarkEmptyMessage.hidden = currentBookmarks.length > 0;
+}
+
+
+async function fetchBookmarks(documentId) {
+
+    currentBookmarksDocumentId = documentId;
+    currentBookmarks = [];
+
+    bookmarkList.innerHTML = "";
+    addBookmarkButton.disabled = false;
+
+    updateBookmarkCount();
+    updateBookmarkEmptyMessage();
+
+    try {
+
+        const response = await fetch(
+            `/api/documents/${documentId}/bookmarks`
+        );
+
+        const result = await response.json();
+
+        if (!response.ok) {
+            throw new Error(
+                result.error || "Unable to load bookmarks."
+            );
+        }
+
+        // Ignore outdated responses if another PDF was opened.
+        if (currentBookmarksDocumentId !== documentId) {
+            return;
+        }
+
+        currentBookmarks = result.bookmarks;
+
+        renderBookmarks();
+
+    } catch (error) {
+
+        console.error("Bookmark loading error:", error);
+
+        bookmarkEmptyMessage.textContent =
+            "Unable to load bookmarks.";
+
+        bookmarkEmptyMessage.hidden = false;
+
+    }
+}
+
+
+function renderBookmarks() {
+
+    bookmarkList.innerHTML = "";
+
+    currentBookmarks.forEach(function (bookmark) {
+
+        const item = document.createElement("div");
+        item.className = "bookmark-item";
+
+        // Navigate to the bookmarked page.
+        const openButton = document.createElement("button");
+
+        openButton.type = "button";
+        openButton.className = "bookmark-open-button";
+
+        const pageNumber = document.createElement("span");
+        pageNumber.className = "bookmark-page-number";
+        pageNumber.textContent = `Page ${bookmark.page_number}`;
+
+        const label = document.createElement("span");
+        label.textContent = bookmark.label;
+
+        openButton.appendChild(pageNumber);
+        openButton.appendChild(label);
+
+        openButton.addEventListener("click", function () {
+
+            window.goToPdfPage(bookmark.page_number);
+
+        });
+
+
+        // Rename bookmark.
+        const renameButton = document.createElement("button");
+
+        renameButton.type = "button";
+        renameButton.className = "bookmark-action-button";
+        renameButton.textContent = "Rename";
+        renameButton.title = "Rename bookmark";
+
+        renameButton.addEventListener("click", async function () {
+
+            const newLabel = window.prompt(
+                "Enter a new bookmark label:",
+                bookmark.label
+            );
+
+            if (newLabel === null) {
+                return;
+            }
+
+            renameButton.disabled = true;
+
+            try {
+
+                const response = await fetch(
+                    `/api/bookmarks/${bookmark.id}`,
+                    {
+                        method: "PATCH",
+                        headers: {
+                            "Content-Type": "application/json"
+                        },
+                        body: JSON.stringify({
+                            label: newLabel
+                        })
+                    }
+                );
+
+                const result = await response.json();
+
+                if (!response.ok) {
+                    throw new Error(
+                        result.error || "Unable to rename bookmark."
+                    );
+                }
+
+                await fetchBookmarks(currentBookmarksDocumentId);
+
+            } catch (error) {
+
+                console.error("Bookmark rename error:", error);
+                window.alert(error.message);
+
+                renameButton.disabled = false;
+
+            }
+
+        });
+
+
+        // Delete bookmark.
+        const deleteButton = document.createElement("button");
+
+        deleteButton.type = "button";
+        deleteButton.className =
+            "bookmark-action-button bookmark-delete-button";
+
+        deleteButton.textContent = "Delete";
+        deleteButton.title = "Delete bookmark";
+
+        deleteButton.addEventListener("click", async function () {
+
+            const confirmed = window.confirm(
+                `Delete bookmark "${bookmark.label}"?`
+            );
+
+            if (!confirmed) {
+                return;
+            }
+
+            deleteButton.disabled = true;
+
+            try {
+
+                const response = await fetch(
+                    `/api/bookmarks/${bookmark.id}`,
+                    { method: "DELETE" }
+                );
+
+                const result = await response.json();
+
+                if (!response.ok) {
+                    throw new Error(
+                        result.error || "Unable to delete bookmark."
+                    );
+                }
+
+                await fetchBookmarks(currentBookmarksDocumentId);
+
+            } catch (error) {
+
+                console.error("Bookmark deletion error:", error);
+                window.alert(error.message);
+
+                deleteButton.disabled = false;
+
+            }
+
+        });
+
+
+        item.appendChild(openButton);
+        item.appendChild(renameButton);
+        item.appendChild(deleteButton);
+
+        bookmarkList.appendChild(item);
+
+    });
+
+    updateBookmarkCount();
+    updateBookmarkEmptyMessage();
+
+}
+
+
+async function addBookmark() {
+
+    const state = window.getCurrentPdfState();
+
+    if (!state) {
+        window.alert("Open a PDF before adding a bookmark.");
+        return;
+    }
+
+    const documentId = state.documentId;
+    const pageNumber = state.pageNumber;
+
+    // Prevent duplicate bookmarks on the same page.
+    const alreadyBookmarked = currentBookmarks.some(
+        bookmark => bookmark.page_number === pageNumber
+    );
+
+    if (alreadyBookmarked) {
+        window.alert("This page is already bookmarked.");
+        return;
+    }
+
+    const label = window.prompt(
+        `Enter a label for page ${pageNumber}:`,
+        `Page ${pageNumber}`
+    );
+
+    if (label === null) {
+        return;
+    }
+
+    addBookmarkButton.disabled = true;
+
+    try {
+
+        const response = await fetch(
+            `/api/documents/${documentId}/bookmarks`,
+            {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({
+                    page_number: pageNumber,
+                    label: label
+                })
+            }
+        );
+
+        const result = await response.json();
+
+        if (!response.ok) {
+            throw new Error(
+                result.error || "Unable to create bookmark."
+            );
+        }
+
+        await fetchBookmarks(documentId);
+
+    } catch (error) {
+
+        console.error("Bookmark creation error:", error);
+        window.alert(error.message);
+
+    } finally {
+
+        addBookmarkButton.disabled = false;
+
+    }
+
+}
+
+
+// Add bookmark button.
+addBookmarkButton.addEventListener("click", addBookmark);
+
+
+// Load bookmarks whenever a PDF is opened.
+window.addEventListener(
+    "paperdesk:document-loaded",
+    async function (event) {
+
+        const documentId = event.detail.documentId;
+
+        await fetchBookmarks(documentId);
+
+    }
+);
+
+
+// Update bookmark controls when the PDF page changes.
+window.addEventListener(
+    "paperdesk:pdf-page-changed",
+    function (event) {
+
+        const documentId = event.detail.documentId;
+
+        addBookmarkButton.disabled =
+            !documentId ||
+            documentId !== currentBookmarksDocumentId;
+
+    }
+);
+
+
+// Clear bookmarks when the current PDF is deleted.
+window.addEventListener(
+    "paperdesk:document-deleted",
+    function (event) {
+
+        if (currentBookmarksDocumentId !== event.detail.documentId) {
+            return;
+        }
+
+        currentBookmarksDocumentId = null;
+        currentBookmarks = [];
+
+        bookmarkList.innerHTML = "";
+
+        addBookmarkButton.disabled = true;
+
+        updateBookmarkCount();
+        updateBookmarkEmptyMessage();
+
+    }
+);
+
 
 // Fetch documents from Flask
 async function fetchDocuments() {

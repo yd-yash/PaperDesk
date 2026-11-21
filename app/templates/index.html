@@ -185,6 +185,45 @@ PaperDesk | Workspace
             </div>
 
 
+            <!-- PDF Bookmarks -->
+            <details class="bookmark-panel" id="bookmark-panel">
+
+                <summary class="bookmark-panel-heading">
+                    <span>Bookmarks</span>
+                    <span id="bookmark-count" class="bookmark-count">0</span>
+                </summary>
+
+                <div class="bookmark-content">
+
+                    <div class="bookmark-add-row">
+
+                        <button
+                            type="button"
+                            id="add-bookmark-button"
+                            class="bookmark-add-button"
+                            disabled
+                        >
+                            + Bookmark current page
+                        </button>
+
+                    </div>
+
+                    <p
+                        id="bookmark-empty-message"
+                        class="bookmark-empty-message"
+                    >
+                        Open a PDF to view its bookmarks.
+                    </p>
+
+                    <div
+                        id="bookmark-list"
+                        class="bookmark-list"
+                    ></div>
+
+                </div>
+
+            </details>
+
             <!-- PDF Display Area -->
             <div class="pdf-content" id="pdf-container">
 

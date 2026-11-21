@@ -193,6 +193,16 @@ async function renderPage(pageNumber) {
 
         currentPage = pageNumber;
 
+        window.dispatchEvent(
+            new CustomEvent("paperdesk:pdf-page-changed", {
+                detail: {
+                    documentId: currentDocumentId,
+                    pageNumber: currentPage,
+                    totalPages: pdfDocument.numPages
+                }
+            })
+        );
+
         // Update interface
 
         canvas.hidden = false;
@@ -273,6 +283,16 @@ async function loadDocument(documentId, filename) {
     currentPage = 1;
     currentScale = 1.3;
 
+    window.dispatchEvent(
+        new CustomEvent("paperdesk:pdf-page-changed", {
+            detail: {
+                documentId: currentDocumentId,
+                pageNumber: currentPage,
+                totalPages: pdfDocument.numPages
+            }
+        })
+    );
+
     // Update viewer information.
     totalPagesDisplay.textContent =
         pdfDocument.numPages;
@@ -301,6 +321,45 @@ async function loadDocument(documentId, filename) {
 
 // Make the function accessible to other frontend scripts.
 window.loadDocument = loadDocument;
+
+
+/* =========================================
+   Bookmark Navigation Interface
+   ========================================= */
+
+window.getCurrentPdfState = function () {
+
+    if (!pdfDocument || !currentDocumentId) {
+        return null;
+    }
+
+    return {
+        documentId: currentDocumentId,
+        pageNumber: currentPage,
+        totalPages: pdfDocument.numPages
+    };
+};
+
+
+window.goToPdfPage = function (pageNumber) {
+
+    if (!pdfDocument) {
+        return;
+    }
+
+    if (
+        !Number.isInteger(pageNumber) ||
+        pageNumber < 1 ||
+        pageNumber > pdfDocument.numPages
+    ) {
+        console.error("Invalid bookmark page number:", pageNumber);
+        return;
+    }
+
+    renderPage(pageNumber);
+
+};
+
 
 
 /* =========================================

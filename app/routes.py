@@ -395,3 +395,210 @@ def save_document_notes(document_id):
     }), 200
 
 
+# =========================================
+# PDF Bookmarks
+# =========================================
+
+@main.route(
+    "/api/documents/<uuid:document_id>/bookmarks",
+    methods=["GET"]
+)
+def list_bookmarks(document_id):
+    """Retrieve all bookmarks belonging to a document."""
+
+    db = get_db()
+
+    document = db.execute(
+        "SELECT id FROM documents WHERE id = ?",
+        (str(document_id),)
+    ).fetchone()
+
+    if document is None:
+        return jsonify({"error": "Document not found."}), 404
+
+    bookmarks = db.execute(
+        """
+        SELECT id, document_id, page_number, label, created_at
+        FROM bookmarks
+        WHERE document_id = ?
+        ORDER BY page_number ASC
+        """,
+        (str(document_id),)
+    ).fetchall()
+
+    return jsonify({
+        "bookmarks": [
+            {
+                "id": bookmark["id"],
+                "document_id": bookmark["document_id"],
+                "page_number": bookmark["page_number"],
+                "label": bookmark["label"],
+                "created_at": bookmark["created_at"]
+            }
+            for bookmark in bookmarks
+        ],
+        "total": len(bookmarks)
+    }), 200
+
+
+@main.route(
+    "/api/documents/<uuid:document_id>/bookmarks",
+    methods=["POST"]
+)
+def create_bookmark(document_id):
+    """Create a bookmark for a page in a document."""
+
+    db = get_db()
+
+    document = db.execute(
+        "SELECT id FROM documents WHERE id = ?",
+        (str(document_id),)
+    ).fetchone()
+
+    if document is None:
+        return jsonify({"error": "Document not found."}), 404
+
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return jsonify({"error": "Invalid request body."}), 400
+
+    page_number = data.get("page_number")
+    label = data.get("label")
+
+    # bool is a subclass of int in Python, so reject it explicitly.
+    if (
+        not isinstance(page_number, int)
+        or isinstance(page_number, bool)
+        or page_number < 1
+    ):
+        return jsonify({"error": "A valid page number is required."}), 400
+
+    if not isinstance(label, str):
+        return jsonify({"error": "A bookmark label is required."}), 400
+
+    label = label.strip()
+
+    if not label:
+        return jsonify({"error": "Bookmark label cannot be empty."}), 400
+
+    if len(label) > 120:
+        return jsonify({
+            "error": "Bookmark label must be 120 characters or fewer."
+        }), 400
+
+    created_at = datetime.now(timezone.utc).isoformat()
+
+    try:
+        cursor = db.execute(
+            """
+            INSERT INTO bookmarks
+                (document_id, page_number, label, created_at)
+            VALUES (?, ?, ?, ?)
+            """,
+            (str(document_id), page_number, label, created_at)
+        )
+
+        db.commit()
+
+    except Exception as error:
+        db.rollback()
+
+        # The UNIQUE constraint prevents duplicate page bookmarks.
+        if "UNIQUE constraint failed" in str(error):
+            return jsonify({
+                "error": "This page is already bookmarked."
+            }), 409
+
+        current_app.logger.exception("Bookmark creation failed")
+
+        return jsonify({
+            "error": "Unable to create bookmark."
+        }), 500
+
+    return jsonify({
+        "message": "Bookmark created successfully.",
+        "bookmark": {
+            "id": cursor.lastrowid,
+            "document_id": str(document_id),
+            "page_number": page_number,
+            "label": label,
+            "created_at": created_at
+        }
+    }), 201
+
+
+@main.route(
+    "/api/bookmarks/<int:bookmark_id>",
+    methods=["PATCH"]
+)
+def rename_bookmark(bookmark_id):
+    """Rename an existing bookmark."""
+
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return jsonify({"error": "Invalid request body."}), 400
+
+    label = data.get("label")
+
+    if not isinstance(label, str):
+        return jsonify({"error": "A valid label is required."}), 400
+
+    label = label.strip()
+
+    if not label:
+        return jsonify({"error": "Bookmark label cannot be empty."}), 400
+
+    if len(label) > 120:
+        return jsonify({
+            "error": "Bookmark label must be 120 characters or fewer."
+        }), 400
+
+    db = get_db()
+
+    cursor = db.execute(
+        """
+        UPDATE bookmarks
+        SET label = ?
+        WHERE id = ?
+        """,
+        (label, bookmark_id)
+    )
+
+    if cursor.rowcount == 0:
+        return jsonify({"error": "Bookmark not found."}), 404
+
+    db.commit()
+
+    return jsonify({
+        "message": "Bookmark renamed successfully.",
+        "id": bookmark_id,
+        "label": label
+    }), 200
+
+
+@main.route(
+    "/api/bookmarks/<int:bookmark_id>",
+    methods=["DELETE"]
+)
+def delete_bookmark(bookmark_id):
+    """Delete an individual bookmark."""
+
+    db = get_db()
+
+    cursor = db.execute(
+        "DELETE FROM bookmarks WHERE id = ?",
+        (bookmark_id,)
+    )
+
+    if cursor.rowcount == 0:
+        return jsonify({"error": "Bookmark not found."}), 404
+
+    db.commit()
+
+    return jsonify({
+        "message": "Bookmark deleted successfully.",
+        "id": bookmark_id
+    }), 200
+

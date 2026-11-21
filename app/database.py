@@ -88,5 +88,25 @@ def init_db():
         )
     """)
 
+    # Bookmarks table.
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS bookmarks (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            document_id TEXT NOT NULL,
+            page_number INTEGER NOT NULL,
+            label TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+
+            FOREIGN KEY (document_id)
+                REFERENCES documents(id)
+                ON DELETE CASCADE,
+
+            UNIQUE (document_id, page_number),
+
+            CHECK (page_number >= 1)
+        )
+    """)
+
+
     db.commit()
 
