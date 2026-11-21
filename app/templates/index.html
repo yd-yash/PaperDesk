@@ -231,7 +231,13 @@ PaperDesk | Workspace
                     Select a PDF to start reading.
                 </p>
 
-                <canvas id="pdf-canvas" hidden></canvas>
+                <div id="pdf-page" class="pdf-page" hidden>
+
+                    <canvas id="pdf-canvas"></canvas>
+
+                    <div id="pdf-text-layer" class="textLayer"></div>
+
+                </div>
 
             </div>
 

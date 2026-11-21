@@ -664,23 +664,45 @@ body {
     align-items: safe center;
 }
 
+/* =========================================
+   PDF Page and Text Layer
+   ========================================= */
+
+.pdf-page {
+    position: relative;
+    flex: 0 0 auto;
+    width: fit-content;
+    height: fit-content;
+    line-height: 0;
+
+    background-color: white;
+    box-shadow: 0 2px 12px rgba(0, 0, 0, 0.15);
+}
+
 #pdf-canvas {
     display: block;
 
-    /* Allow the canvas to grow beyond the reader width */
     max-width: none;
     max-height: none;
 
-    /* Preserve actual PDF rendering dimensions */
     width: auto;
     height: auto;
 
-    /* Prevent flexbox from shrinking the canvas */
     flex-shrink: 0;
-
     background-color: white;
+}
 
-    box-shadow: 0 2px 12px rgba(0, 0, 0, 0.15);
+.pdf-page .textLayer {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+
+    line-height: 1;
+    text-align: initial;
+
+    --total-scale-factor: 1;
+    --min-font-size: 1;
+    --min-font-size-factor: 1;
 }
 
 .pdf-status {

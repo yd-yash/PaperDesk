@@ -46,6 +46,10 @@ const fileInput = document.getElementById("pdf-file-input");
 const canvas = document.getElementById("pdf-canvas");
 const context = canvas.getContext("2d");
 
+const pdfPage = document.getElementById("pdf-page");
+
+let activeTextLayer = null;
+
 const placeholder = document.getElementById("pdf-placeholder");
 const status = document.getElementById("pdf-status");
 
@@ -103,6 +107,74 @@ function updateZoomControls() {
         !pdfDocument || currentScale <= MIN_SCALE;
 
     fitWidthButton.disabled = !pdfDocument;
+}
+
+// =========================================
+// Render Selectable PDF Text Layer
+// =========================================
+
+async function renderTextLayer(page, viewport, requestId) {
+
+    // Remove the previous text layer.
+    if (activeTextLayer) {
+        activeTextLayer.remove();
+        activeTextLayer = null;
+    }
+
+    // Ignore outdated rendering requests.
+    if (requestId !== renderRequestId) {
+        return;
+    }
+
+    // Create a fresh text layer.
+    const textLayerElement = document.createElement("div");
+
+    textLayerElement.className = "textLayer";
+
+    textLayerElement.style.width = `${viewport.width}px`;
+    textLayerElement.style.height = `${viewport.height}px`;
+
+    pdfPage.appendChild(textLayerElement);
+
+    activeTextLayer = textLayerElement;
+
+    try {
+
+        const textContent = await page.getTextContent();
+
+        if (requestId !== renderRequestId) {
+            textLayerElement.remove();
+            return;
+        }
+
+        const textLayer = new pdfjsLib.TextLayer({
+            textContentSource: textContent,
+            container: textLayerElement,
+            viewport: viewport
+        });
+
+        await textLayer.render();
+
+        if (requestId !== renderRequestId) {
+            textLayerElement.remove();
+            return;
+        }
+
+        console.log("PDF text layer rendered.");
+
+    } catch (error) {
+
+        textLayerElement.remove();
+
+        if (activeTextLayer === textLayerElement) {
+            activeTextLayer = null;
+        }
+
+        if (requestId === renderRequestId) {
+            console.error("Text layer rendering error:", error);
+        }
+
+    }
 }
 
 // =========================================
@@ -189,9 +261,24 @@ async function renderPage(pageNumber) {
 
         renderTask = null;
 
-        // Update application state
+        // Update application state.
 
         currentPage = pageNumber;
+
+        // Show the page wrapper.
+        pdfPage.hidden = false;
+
+        // Set the page dimensions.
+        pdfPage.style.width = `${viewport.width}px`;
+        pdfPage.style.height = `${viewport.height}px`;
+
+        // Render selectable text over the canvas.
+        await renderTextLayer(page, viewport, requestId);
+
+        // Ignore outdated requests.
+        if (requestId !== renderRequestId) {
+            return;
+        }
 
         window.dispatchEvent(
             new CustomEvent("paperdesk:pdf-page-changed", {
@@ -205,7 +292,7 @@ async function renderPage(pageNumber) {
 
         // Update interface
 
-        canvas.hidden = false;
+        pdfPage.hidden = false;
         placeholder.hidden = true;
 
         updateNavigationControls();
@@ -406,7 +493,13 @@ window.clearDeletedDocument = async function (documentId) {
     // Clear the PDF canvas.
     canvas.width = 0;
     canvas.height = 0;
-    canvas.hidden = true;
+
+    pdfPage.hidden = true;
+
+    if (activeTextLayer) {
+        activeTextLayer.remove();
+        activeTextLayer = null;
+    }
 
     // Reset navigation.
     pageNumberInput.value = "";
