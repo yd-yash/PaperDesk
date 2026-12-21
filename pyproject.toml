@@ -1,6 +1,6 @@
 [project]
 name = "paperdesk"
-version = "0.4.0"
+version = "1.0.0"
 description = "Local-first & web-deployable academic workspace for side-by-side PDF study and Markdown + LaTeX note-taking."
 readme = "README.md"
 license = "MIT"
@@ -17,6 +17,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+cloud = [
+    "boto3>=1.35.0",
+]
 dev = [
     "pytest>=8.3.0",
     "httpx>=0.28.0",

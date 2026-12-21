@@ -93,3 +93,33 @@ class AnnotationSummary(BaseModel):
 class AnnotationListResponse(BaseModel):
     annotations: list[AnnotationSummary]
     total: int
+
+
+class RegisterUserRequest(BaseModel):
+    email: str
+    display_name: str
+    password: str
+
+
+class LoginUserRequest(BaseModel):
+    email: str
+    password: str
+
+
+class UserPublic(BaseModel):
+    id: str
+    email: str
+    display_name: str
+
+
+class QuotaInfo(BaseModel):
+    max_upload_bytes: int
+    user_storage_quota_bytes: int
+    used_storage_bytes: int
+
+
+class AuthStatusResponse(BaseModel):
+    auth_mode: str
+    authenticated: bool
+    user: Optional[UserPublic] = None
+    quotas: Optional[QuotaInfo] = None

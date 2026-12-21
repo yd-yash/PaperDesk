@@ -324,3 +324,131 @@ def test_latex_ocr_and_unicode_math_extraction(client: TestClient):
     assert ocr_body["elapsed_ms"] > 0
 
 
+def test_multi_user_auth_isolation_quotas_and_rate_limits(tmp_path: Path):
+    settings = Settings(
+        database_path=tmp_path / "multi_user.db",
+        storage_dir=tmp_path / "multi_pdfs",
+        frontend_dist_dir=tmp_path / "dist",
+        auth_mode="multi_user",
+        max_upload_bytes=1024 * 1024,
+        # Allow exactly 1 minimal PDF (~260 bytes), block a second upload
+        user_storage_quota_bytes=450,
+        ocr_rate_limit_per_min=2,
+    )
+    app = create_app(settings=settings)
+
+    with TestClient(app) as alice, TestClient(app) as bob:
+        # 1. Unauthenticated requests are rejected in multi_user mode
+        me_anon = alice.get("/api/auth/me")
+        assert me_anon.status_code == 200
+        assert me_anon.json()["authenticated"] is False
+        assert alice.get("/api/documents").status_code == 401
+
+        # 2. Register Alice
+        reg_alice = alice.post(
+            "/api/auth/register",
+            json={
+                "email": "alice@math.edu",
+                "display_name": "Alice Noether",
+                "password": "ring-theory-password",
+            },
+        )
+        assert reg_alice.status_code == 201, reg_alice.text
+
+        # Duplicate registration returns 409
+        dup_alice = bob.post(
+            "/api/auth/register",
+            json={
+                "email": "ALICE@math.edu",
+                "display_name": "Duplicate",
+                "password": "ring-theory-password",
+            },
+        )
+        assert dup_alice.status_code == 409
+
+        # 3. Alice uploads a PDF, saves notes, and adds a highlight
+        alice_doc_id = _upload_sample_pdf(alice, "commutative_algebra.pdf")
+        assert (
+            alice.put(
+                f"/api/documents/{alice_doc_id}/notes",
+                json={"content": "Private Noetherian ring proof"},
+            ).status_code
+            == 200
+        )
+        annot_resp = alice.post(
+            f"/api/documents/{alice_doc_id}/annotations",
+            json={
+                "page_number": 1,
+                "kind": "text",
+                "color": "yellow",
+                "rects": [{"x": 0.1, "y": 0.1, "w": 0.3, "h": 0.05}],
+                "selected_text": "Ideal",
+            },
+        )
+        assert annot_resp.status_code == 201
+        alice_annot_id = annot_resp.json()["annotation"]["id"]
+
+        # 4. Storage quota blocks Alice's second PDF upload (450 byte cap)
+        over_quota = alice.post(
+            "/api/documents",
+            files={"pdf": ("second.pdf", MINIMAL_PDF, "application/pdf")},
+        )
+        assert over_quota.status_code == 413
+
+        # 5. Register Bob in a separate session — strict tenant isolation!
+        reg_bob = bob.post(
+            "/api/auth/register",
+            json={
+                "email": "bob@math.edu",
+                "display_name": "Bob Hilbert",
+                "password": "hilbert-space-password",
+            },
+        )
+        assert reg_bob.status_code == 201
+
+        assert bob.get("/api/documents").json()["total"] == 0
+        assert bob.get(f"/api/documents/{alice_doc_id}/file").status_code == 404
+        assert bob.get(f"/api/documents/{alice_doc_id}/notes").status_code == 404
+        assert bob.get(f"/api/documents/{alice_doc_id}/annotations").status_code == 404
+        assert (
+            bob.patch(
+                f"/api/documents/{alice_doc_id}/rename",
+                json={"display_name": "Stolen"},
+            ).status_code
+            == 404
+        )
+        assert bob.delete(f"/api/annotations/{alice_annot_id}").status_code == 404
+        assert bob.delete(f"/api/documents/{alice_doc_id}").status_code == 404
+
+        # 6. Sliding-window OCR rate limit per user (limit = 2/min)
+        for _ in range(2):
+            ok_ocr = bob.post(
+                "/api/ocr/latex",
+                data={"selected_text": "x ∈ ℝ", "mode": "text"},
+            )
+            assert ok_ocr.status_code == 200
+        limited_ocr = bob.post(
+            "/api/ocr/latex",
+            data={"selected_text": "x ∈ ℝ", "mode": "text"},
+        )
+        assert limited_ocr.status_code == 429
+
+        # 7. Logout invalidates Alice's session; logging back in restores access
+        assert alice.post("/api/auth/logout").status_code == 200
+        assert alice.get("/api/documents").status_code == 401
+
+        bad_login = alice.post(
+            "/api/auth/login",
+            json={"email": "alice@math.edu", "password": "wrong-password"},
+        )
+        assert bad_login.status_code == 401
+
+        good_login = alice.post(
+            "/api/auth/login",
+            json={"email": "alice@math.edu", "password": "ring-theory-password"},
+        )
+        assert good_login.status_code == 200
+        assert alice.get("/api/documents").json()["total"] == 1
+
+
+

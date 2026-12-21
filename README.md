@@ -2,8 +2,11 @@
 
 PaperDesk is a local-first and web-deployable academic study workspace for reading PDF documents side-by-side with Markdown + LaTeX mathematical notes, and compiling notes into publication-grade PDFs.
 
-## Features (v0.4 — Phase 3)
+## Features (v1.0)
 
+- **Dual-Mode Architecture (`local` & `multi_user` Web Deployment)**:
+  - **Local Mode (Default):** Zero-login single-user experience powered by SQLite + local disk (`paperdesk` CLI or `docker compose up`).
+  - **Public Web Mode (`PAPERDESK_AUTH_MODE=multi_user`):** Account registration & sign-in (`HttpOnly` sessions), strict per-user document/note/highlight isolation, per-user storage quotas, sliding-window rate limiting, bounded async OCR workers, and **S3 / Cloudflare R2** object storage support.
 - **PDF Equation Snip & Selection → LaTeX Extraction**:
   - Click **Snip LaTeX** in the PDF toolbar—or hold `Alt + Drag` anywhere on a PDF page—to crop any equation, matrix, or derivation into clean LaTeX via local CPU-friendly ONNX (`RapidLaTeXOCR`).
   - Select any text or inline formula and click **∑ LaTeX** on the floating selection menu (supports toggling between **Formula OCR** and **Text + Symbols** conversion).
@@ -79,6 +82,17 @@ paperdesk status     # Checks running server status
 paperdesk logs       # Tails instance/paperdesk.log
 paperdesk stop       # Flushes SQLite WAL to disk and stops the server
 ```
+
+## Docker & Web Deployment
+
+Run PaperDesk anywhere with Docker Compose:
+
+```bash
+cp .env.example .env
+docker compose up -d --build
+```
+
+See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for configuring public multi-user web hosting and Cloudflare R2 / S3 storage, and [CONTRIBUTING.md](CONTRIBUTING.md) for contributor guidelines.
 
 ## License
 

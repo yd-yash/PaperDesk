@@ -1,7 +1,9 @@
 from typing import Optional
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+import anyio
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 
+from app.services.auth import AuthenticatedUser, get_current_user
 from app.services.latex_ocr import (
     convert_selected_text_to_latex,
     looks_like_prose_paragraph,
@@ -15,20 +17,24 @@ MAX_SNIP_BYTES = 10 * 1024 * 1024  # 10 MB
 
 @router.post("/latex")
 async def extract_latex(
+    request: Request,
     image: Optional[UploadFile] = File(default=None),
     selected_text: Optional[str] = Form(default=None),
     mode: str = Form(default="auto"),
+    user: AuthenticatedUser = Depends(get_current_user),
 ):
     """
     Extract LaTeX from a cropped PDF equation/region image and/or selected PDF text.
-    - `mode="ocr"`: Force ONNX Vision-Transformer Math OCR on `image`.
-    - `mode="text"`: Convert `selected_text` Unicode math symbols into LaTeX.
-    - `mode="auto"`: Uses ONNX Math OCR for equation crops, and also returns
-      `text_latex` when `selected_text` is supplied so users can toggle between
-      formula OCR and prose+math text conversion.
+    Protected by per-user sliding-window rate limiting and bounded worker concurrency.
     """
     if mode not in ("auto", "ocr", "text"):
         raise HTTPException(status_code=400, detail="Invalid extraction mode.")
+
+    settings = request.app.state.settings
+    request.app.state.rate_limiter.check(
+        f"ocr:{user.id}",
+        max_requests=settings.ocr_rate_limit_per_min,
+    )
 
     has_text = bool(selected_text and selected_text.strip())
     image_bytes: Optional[bytes] = None
@@ -66,12 +72,15 @@ async def extract_latex(
 
     if image_bytes is not None:
         try:
-            ocr_latex, elapsed_ms = recognize_image_to_latex(image_bytes)
+            ocr_latex, elapsed_ms = await anyio.to_thread.run_sync(
+                recognize_image_to_latex,
+                image_bytes,
+                limiter=request.app.state.ocr_limiter,
+            )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except Exception as exc:
             if has_text and mode == "auto":
-                # Gracefully fall back to text conversion if image decode failed
                 return {
                     "latex": text_latex,
                     "ocr_latex": "",
@@ -93,7 +102,6 @@ async def extract_latex(
         primary = ocr_latex
         recommended = "ocr"
     else:
-        # Auto mode: prefer formula OCR unless selection is clearly a long prose paragraph
         if image_bytes is not None and not looks_like_prose_paragraph(selected_text):
             primary = ocr_latex or text_latex
             recommended = "ocr" if ocr_latex else "text"

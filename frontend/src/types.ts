@@ -44,6 +44,25 @@ export interface LatexOcrResult {
   elapsed_ms: number;
 }
 
+export interface AuthUser {
+  id: string;
+  email: string;
+  display_name: string;
+}
+
+export interface QuotaInfo {
+  max_upload_bytes: number;
+  user_storage_quota_bytes: number;
+  used_storage_bytes: number;
+}
+
+export interface AuthStatus {
+  auth_mode: "local" | "multi_user";
+  authenticated: boolean;
+  user: AuthUser | null;
+  quotas: QuotaInfo | null;
+}
+
 export interface NotesData {
   document_id: string;
   content: string;

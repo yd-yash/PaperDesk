@@ -1,6 +1,8 @@
 import type {
   AnnotationItem,
   AnnotationKind,
+  AuthStatus,
+  AuthUser,
   BookmarkItem,
   DocumentItem,
   HighlightColor,
@@ -225,4 +227,52 @@ export async function extractLatexFromPdf(params: {
     res,
     "Unable to convert selection to LaTeX."
   );
+}
+
+export async function fetchAuthStatus(): Promise<AuthStatus> {
+  const res = await fetch("/api/auth/me", { credentials: "same-origin" });
+  return parseJsonOrThrow<AuthStatus>(res, "Unable to check authentication status.");
+}
+
+export async function registerAccount(params: {
+  email: string;
+  display_name: string;
+  password: string;
+}): Promise<AuthUser> {
+  const res = await fetch("/api/auth/register", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(params),
+  });
+  const data = await parseJsonOrThrow<{ user: AuthUser }>(
+    res,
+    "Unable to create account."
+  );
+  return data.user;
+}
+
+export async function loginAccount(params: {
+  email: string;
+  password: string;
+}): Promise<AuthUser> {
+  const res = await fetch("/api/auth/login", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(params),
+  });
+  const data = await parseJsonOrThrow<{ user: AuthUser }>(
+    res,
+    "Invalid email or password."
+  );
+  return data.user;
+}
+
+export async function logoutAccount(): Promise<void> {
+  const res = await fetch("/api/auth/logout", {
+    method: "POST",
+    credentials: "same-origin",
+  });
+  await parseJsonOrThrow(res, "Unable to sign out.");
 }

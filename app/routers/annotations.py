@@ -11,6 +11,7 @@ from app.schemas import (
     CreateAnnotationRequest,
     UpdateAnnotationRequest,
 )
+from app.services.auth import AuthenticatedUser, get_current_user
 
 router = APIRouter(tags=["annotations"])
 
@@ -29,18 +30,30 @@ def _row_to_annotation(row: sqlite3.Row) -> dict:
     }
 
 
+def _verify_owned_document(
+    db: sqlite3.Connection,
+    doc_id: str,
+    user_id: str,
+) -> None:
+    doc = db.execute(
+        "SELECT id FROM documents WHERE id = ? AND user_id = ?",
+        (doc_id, user_id),
+    ).fetchone()
+    if doc is None:
+        raise HTTPException(status_code=404, detail="Document not found.")
+
+
 @router.get(
     "/api/documents/{document_id}/annotations",
     response_model=AnnotationListResponse,
 )
 def list_annotations(
     document_id: uuid.UUID,
+    user: AuthenticatedUser = Depends(get_current_user),
     db: sqlite3.Connection = Depends(get_db),
 ):
     doc_id = str(document_id)
-    doc = db.execute("SELECT id FROM documents WHERE id = ?", (doc_id,)).fetchone()
-    if doc is None:
-        raise HTTPException(status_code=404, detail="Document not found.")
+    _verify_owned_document(db, doc_id, user.id)
 
     rows = db.execute(
         """
@@ -61,12 +74,11 @@ def list_annotations(
 def create_annotation(
     document_id: uuid.UUID,
     payload: CreateAnnotationRequest,
+    user: AuthenticatedUser = Depends(get_current_user),
     db: sqlite3.Connection = Depends(get_db),
 ):
     doc_id = str(document_id)
-    doc = db.execute("SELECT id FROM documents WHERE id = ?", (doc_id,)).fetchone()
-    if doc is None:
-        raise HTTPException(status_code=404, detail="Document not found.")
+    _verify_owned_document(db, doc_id, user.id)
 
     if len(payload.comment) > 2000:
         raise HTTPException(
@@ -98,7 +110,7 @@ def create_annotation(
             use_explicit_id = True
 
     if use_explicit_id:
-        cursor = db.execute(
+        db.execute(
             """
             INSERT INTO annotations
                 (id, document_id, page_number, kind, color, rects_json,
@@ -160,16 +172,18 @@ def create_annotation(
 def update_annotation(
     annotation_id: int,
     payload: UpdateAnnotationRequest,
+    user: AuthenticatedUser = Depends(get_current_user),
     db: sqlite3.Connection = Depends(get_db),
 ):
     existing = db.execute(
         """
-        SELECT id, document_id, page_number, kind, color, rects_json,
-               selected_text, comment, created_at
-        FROM annotations
-        WHERE id = ?
+        SELECT a.id, a.document_id, a.page_number, a.kind, a.color, a.rects_json,
+               a.selected_text, a.comment, a.created_at
+        FROM annotations a
+        JOIN documents d ON d.id = a.document_id
+        WHERE a.id = ? AND d.user_id = ?
         """,
-        (annotation_id,),
+        (annotation_id, user.id),
     ).fetchone()
     if existing is None:
         raise HTTPException(status_code=404, detail="Annotation not found.")
@@ -210,9 +224,17 @@ def update_annotation(
 @router.delete("/api/annotations/{annotation_id}")
 def delete_annotation(
     annotation_id: int,
+    user: AuthenticatedUser = Depends(get_current_user),
     db: sqlite3.Connection = Depends(get_db),
 ):
-    cursor = db.execute("DELETE FROM annotations WHERE id = ?", (annotation_id,))
+    cursor = db.execute(
+        """
+        DELETE FROM annotations
+        WHERE id = ?
+          AND document_id IN (SELECT id FROM documents WHERE user_id = ?)
+        """,
+        (annotation_id, user.id),
+    )
     if cursor.rowcount == 0:
         raise HTTPException(status_code=404, detail="Annotation not found.")
     db.commit()

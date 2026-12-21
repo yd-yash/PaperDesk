@@ -8,15 +8,24 @@ from fastapi.responses import Response
 
 from app.database import get_db
 from app.schemas import ExportPdfRequest, NotesResponse, SaveNotesRequest
+from app.services.auth import AuthenticatedUser, get_current_user
 from app.services.pdf_exporter import compile_notes_to_pdf
 
 router = APIRouter(prefix="/api/documents", tags=["notes"])
 
 
-def _get_document_or_404(db: sqlite3.Connection, document_id: uuid.UUID) -> sqlite3.Row:
+def _get_owned_document_or_404(
+    db: sqlite3.Connection,
+    document_id: uuid.UUID,
+    user_id: str,
+) -> sqlite3.Row:
     row = db.execute(
-        "SELECT id, filename, display_name FROM documents WHERE id = ?",
-        (str(document_id),),
+        """
+        SELECT id, filename, display_name
+        FROM documents
+        WHERE id = ? AND user_id = ?
+        """,
+        (str(document_id), user_id),
     ).fetchone()
     if row is None:
         raise HTTPException(status_code=404, detail="Document not found.")
@@ -32,9 +41,10 @@ def _safe_export_stem(name: str) -> str:
 @router.get("/{document_id}/notes", response_model=NotesResponse)
 def get_document_notes(
     document_id: uuid.UUID,
+    user: AuthenticatedUser = Depends(get_current_user),
     db: sqlite3.Connection = Depends(get_db),
 ):
-    _get_document_or_404(db, document_id)
+    _get_owned_document_or_404(db, document_id, user.id)
     doc_id = str(document_id)
 
     notes = db.execute(
@@ -64,9 +74,10 @@ def get_document_notes(
 def save_document_notes(
     document_id: uuid.UUID,
     payload: SaveNotesRequest,
+    user: AuthenticatedUser = Depends(get_current_user),
     db: sqlite3.Connection = Depends(get_db),
 ):
-    _get_document_or_404(db, document_id)
+    _get_owned_document_or_404(db, document_id, user.id)
     doc_id = str(document_id)
     updated_at = datetime.now(timezone.utc).isoformat()
 
@@ -94,9 +105,10 @@ def save_document_notes(
 def export_document_notes_pdf(
     document_id: uuid.UUID,
     payload: ExportPdfRequest | None = None,
+    user: AuthenticatedUser = Depends(get_current_user),
     db: sqlite3.Connection = Depends(get_db),
 ):
-    doc = _get_document_or_404(db, document_id)
+    doc = _get_owned_document_or_404(db, document_id, user.id)
     doc_id = str(document_id)
 
     if payload and payload.content is not None:
@@ -136,9 +148,10 @@ def export_document_notes_pdf(
 @router.get("/{document_id}/notes/export/markdown")
 def export_document_notes_markdown(
     document_id: uuid.UUID,
+    user: AuthenticatedUser = Depends(get_current_user),
     db: sqlite3.Connection = Depends(get_db),
 ):
-    doc = _get_document_or_404(db, document_id)
+    doc = _get_owned_document_or_404(db, document_id, user.id)
     doc_id = str(document_id)
 
     notes_row = db.execute(

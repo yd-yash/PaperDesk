@@ -1,11 +1,21 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { BookOpen, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import {
+  BookOpen,
+  HardDrive,
+  LogOut,
+  PanelLeftClose,
+  PanelLeftOpen,
+  User as UserIcon,
+} from "lucide-react";
 import {
   deleteDocument,
+  fetchAuthStatus,
   fetchDocuments,
+  logoutAccount,
   renameDocument,
   uploadDocument,
 } from "./api";
+import { AuthScreen } from "./components/AuthScreen";
 import { LibrarySidebar } from "./components/LibrarySidebar";
 import {
   NotesEditorPane,
@@ -15,7 +25,7 @@ import {
   PdfReaderPane,
   type PdfReaderHandle,
 } from "./components/PdfReaderPane";
-import type { DocumentItem } from "./types";
+import type { AuthStatus, DocumentItem } from "./types";
 
 interface ToastMessage {
   id: number;
@@ -23,7 +33,14 @@ interface ToastMessage {
   kind: "info" | "error";
 }
 
+function formatMB(bytes: number): string {
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 export const App: React.FC = () => {
+  const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null);
+  const [isCheckingAuth, setIsCheckingAuth] = useState<boolean>(true);
+
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
   const [isLoadingDocs, setIsLoadingDocs] = useState<boolean>(true);
   const [isUploading, setIsUploading] = useState<boolean>(false);
@@ -48,6 +65,11 @@ export const App: React.FC = () => {
     }, 3500);
   }, []);
 
+  const activeDocStorageKey = useCallback((userId?: string | null) => {
+    if (!userId || userId === "local") return "paperdesk-active-doc-id";
+    return `paperdesk-active-doc-id-${userId}`;
+  }, []);
+
   const loadLibrary = useCallback(async () => {
     setIsLoadingDocs(true);
     try {
@@ -65,23 +87,56 @@ export const App: React.FC = () => {
     }
   }, [notify]);
 
-  useEffect(() => {
-    void loadLibrary().then((list) => {
-      const lastDocId = localStorage.getItem("paperdesk-active-doc-id");
-      if (lastDocId) {
-        const found = list.find((d) => d.id === lastDocId);
-        if (found) {
-          setActiveDocument(found);
+  const refreshAuthAndLibrary = useCallback(async () => {
+    setIsCheckingAuth(true);
+    try {
+      const status = await fetchAuthStatus();
+      setAuthStatus(status);
+      if (status.authenticated) {
+        const list = await loadLibrary();
+        const key = activeDocStorageKey(status.user?.id);
+        const lastDocId = localStorage.getItem(key);
+        if (lastDocId) {
+          const found = list.find((d) => d.id === lastDocId);
+          setActiveDocument(found ?? null);
+        } else {
+          setActiveDocument(null);
         }
+      } else {
+        setDocuments([]);
+        setActiveDocument(null);
       }
-    });
-  }, [loadLibrary]);
+    } catch (err) {
+      notify(
+        err instanceof Error ? err.message : "Unable to connect to server.",
+        "error"
+      );
+    } finally {
+      setIsCheckingAuth(false);
+    }
+  }, [activeDocStorageKey, loadLibrary, notify]);
 
   useEffect(() => {
-    if (activeDocument) {
-      localStorage.setItem("paperdesk-active-doc-id", activeDocument.id);
+    void refreshAuthAndLibrary();
+  }, [refreshAuthAndLibrary]);
+
+  useEffect(() => {
+    if (activeDocument && authStatus?.authenticated) {
+      localStorage.setItem(
+        activeDocStorageKey(authStatus.user?.id),
+        activeDocument.id
+      );
     }
-  }, [activeDocument]);
+  }, [activeDocStorageKey, activeDocument, authStatus]);
+
+  const refreshQuotas = useCallback(async () => {
+    try {
+      const latest = await fetchAuthStatus();
+      setAuthStatus(latest);
+    } catch {
+      // ignore transient quota refresh error
+    }
+  }, []);
 
   const handleUploadFile = useCallback(
     async (file: File) => {
@@ -96,7 +151,7 @@ export const App: React.FC = () => {
       try {
         await notesEditorRef.current?.flushPendingSave();
         const uploaded = await uploadDocument(file);
-        const list = await loadLibrary();
+        const [list] = await Promise.all([loadLibrary(), refreshQuotas()]);
         const newlyAdded = list.find((d) => d.id === uploaded.document_id);
         if (newlyAdded) {
           setActiveDocument(newlyAdded);
@@ -111,7 +166,7 @@ export const App: React.FC = () => {
         setIsUploading(false);
       }
     },
-    [loadLibrary, notify]
+    [loadLibrary, notify, refreshQuotas]
   );
 
   const handleRenameDocument = useCallback(
@@ -146,13 +201,15 @@ export const App: React.FC = () => {
         }
         await deleteDocument(doc.id);
         localStorage.removeItem(`paperdesk-draft-${doc.id}`);
-        if (localStorage.getItem("paperdesk-active-doc-id") === doc.id) {
-          localStorage.removeItem("paperdesk-active-doc-id");
+        const key = activeDocStorageKey(authStatus?.user?.id);
+        if (localStorage.getItem(key) === doc.id) {
+          localStorage.removeItem(key);
         }
         if (activeDocument?.id === doc.id) {
           setActiveDocument(null);
         }
         setDocuments((prev) => prev.filter((d) => d.id !== doc.id));
+        void refreshQuotas();
         notify(`Deleted "${doc.display_name || doc.filename}".`);
       } catch (err) {
         notify(
@@ -161,10 +218,24 @@ export const App: React.FC = () => {
         );
       }
     },
-    [activeDocument?.id, notify]
+    [activeDocStorageKey, activeDocument?.id, authStatus?.user?.id, notify, refreshQuotas]
   );
 
-  // Draggable split-pane divider
+  const handleLogout = async () => {
+    try {
+      await notesEditorRef.current?.flushPendingSave();
+      await logoutAccount();
+      setActiveDocument(null);
+      setDocuments([]);
+      await refreshAuthAndLibrary();
+    } catch (err) {
+      notify(
+        err instanceof Error ? err.message : "Sign out failed.",
+        "error"
+      );
+    }
+  };
+
   const startResize = (e: React.MouseEvent) => {
     e.preventDefault();
     isResizingRef.current = true;
@@ -192,6 +263,20 @@ export const App: React.FC = () => {
     window.addEventListener("mouseup", onMouseUp);
   };
 
+  if (isCheckingAuth && !authStatus) {
+    return (
+      <div className="auth-screen">
+        <p className="sidebar-empty">Loading PaperDesk workspace...</p>
+      </div>
+    );
+  }
+
+  if (authStatus?.auth_mode === "multi_user" && !authStatus.authenticated) {
+    return <AuthScreen onAuthenticated={refreshAuthAndLibrary} />;
+  }
+
+  const quota = authStatus?.quotas;
+
   return (
     <div className="app-root">
       <header className="topbar">
@@ -210,7 +295,7 @@ export const App: React.FC = () => {
           <div className="brand">
             <BookOpen size={18} className="brand-icon" />
             <h1>PaperDesk</h1>
-            <span className="version-tag">v0.4</span>
+            <span className="version-tag">v1.0</span>
           </div>
         </div>
 
@@ -223,7 +308,35 @@ export const App: React.FC = () => {
         </div>
 
         <div className="topbar-right">
-          <span className="workspace-subtitle">Math &amp; Research Workspace</span>
+          {quota && quota.user_storage_quota_bytes > 0 && (
+            <span className="quota-pill" title="Account PDF storage usage">
+              <HardDrive size={12} />
+              <span>
+                {formatMB(quota.used_storage_bytes)} /{" "}
+                {formatMB(quota.user_storage_quota_bytes)}
+              </span>
+            </span>
+          )}
+
+          {authStatus?.auth_mode === "multi_user" && authStatus.user ? (
+            <div className="account-bar">
+              <span className="account-name" title={authStatus.user.email}>
+                <UserIcon size={13} />
+                <span>{authStatus.user.display_name}</span>
+              </span>
+              <button
+                type="button"
+                className="btn-outline btn-xs"
+                onClick={() => void handleLogout()}
+                title="Sign out"
+              >
+                <LogOut size={12} />
+                <span>Sign Out</span>
+              </button>
+            </div>
+          ) : (
+            <span className="workspace-subtitle">Math &amp; Research Workspace</span>
+          )}
         </div>
       </header>
 

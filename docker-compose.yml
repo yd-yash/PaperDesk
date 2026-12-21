@@ -1,0 +1,27 @@
+services:
+  paperdesk:
+    build: .
+    container_name: paperdesk
+    restart: unless-stopped
+    ports:
+      - "${PAPERDESK_PORT:-8000}:8000"
+    environment:
+      PAPERDESK_AUTH_MODE: "${PAPERDESK_AUTH_MODE:-local}"
+      PAPERDESK_COOKIE_SECURE: "${PAPERDESK_COOKIE_SECURE:-false}"
+      PAPERDESK_STORAGE_BACKEND: "${PAPERDESK_STORAGE_BACKEND:-local}"
+      PAPERDESK_MAX_UPLOAD_BYTES: "${PAPERDESK_MAX_UPLOAD_BYTES:-104857600}"
+      PAPERDESK_USER_STORAGE_QUOTA_BYTES: "${PAPERDESK_USER_STORAGE_QUOTA_BYTES:-0}"
+      PAPERDESK_OCR_MAX_CONCURRENCY: "${PAPERDESK_OCR_MAX_CONCURRENCY:-2}"
+      PAPERDESK_OCR_RATE_LIMIT_PER_MIN: "${PAPERDESK_OCR_RATE_LIMIT_PER_MIN:-30}"
+      PAPERDESK_S3_BUCKET: "${PAPERDESK_S3_BUCKET:-}"
+      PAPERDESK_S3_ENDPOINT_URL: "${PAPERDESK_S3_ENDPOINT_URL:-}"
+      PAPERDESK_S3_REGION: "${PAPERDESK_S3_REGION:-auto}"
+      PAPERDESK_S3_ACCESS_KEY_ID: "${PAPERDESK_S3_ACCESS_KEY_ID:-}"
+      PAPERDESK_S3_SECRET_ACCESS_KEY: "${PAPERDESK_S3_SECRET_ACCESS_KEY:-}"
+    volumes:
+      - paperdesk_instance:/app/instance
+      - paperdesk_storage:/app/storage/pdfs
+
+volumes:
+  paperdesk_instance:
+  paperdesk_storage:
