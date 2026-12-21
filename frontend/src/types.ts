@@ -36,6 +36,14 @@ export interface AnnotationItem {
   created_at: string;
 }
 
+export interface LatexOcrResult {
+  latex: string;
+  ocr_latex: string;
+  text_latex: string;
+  recommended_source: "ocr" | "text";
+  elapsed_ms: number;
+}
+
 export interface NotesData {
   document_id: string;
   content: string;

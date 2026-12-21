@@ -7,6 +7,7 @@ import React, {
   useRef,
   useState,
 } from "react";
+import katex from "katex";
 import * as pdfjsLib from "pdfjs-dist";
 import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
 import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
@@ -25,8 +26,12 @@ import {
   Maximize2,
   MessageSquareQuote,
   Pencil,
+  Redo2,
+  ScanText,
+  Sigma,
   SquareDashedMousePointer,
   Trash2,
+  Undo2,
   Upload,
   X,
   ZoomIn,
@@ -37,6 +42,7 @@ import {
   createBookmark,
   deleteAnnotation,
   deleteBookmark,
+  extractLatexFromPdf,
   fetchAnnotations,
   fetchBookmarks,
   getDocumentFileUrl,
@@ -65,12 +71,47 @@ const HIGHLIGHT_COLORS: { id: HighlightColor; label: string; hex: string }[] = [
   { id: "pink", label: "Pink", hex: "#f472b6" },
 ];
 
+type AnnotationHistoryEntry =
+  | { kind: "create"; snapshot: AnnotationItem }
+  | { kind: "delete"; snapshot: AnnotationItem }
+  | {
+      kind: "update";
+      id: number;
+      before: { color: HighlightColor; comment: string };
+      after: { color: HighlightColor; comment: string };
+    };
+
 export interface PdfReaderHandle {
   jumpToTarget: (target: { annotationId?: number; pageNumber?: number }) => void;
 }
 
 function clamp01(v: number): number {
   return Math.max(0, Math.min(1, v));
+}
+
+function unionNormalizedRects(rects: NormalizedRect[]): NormalizedRect {
+  let minX = 1;
+  let minY = 1;
+  let maxX = 0;
+  let maxY = 0;
+  for (const r of rects) {
+    minX = Math.min(minX, r.x);
+    minY = Math.min(minY, r.y);
+    maxX = Math.max(maxX, r.x + r.w);
+    maxY = Math.max(maxY, r.y + r.h);
+  }
+  const padX = 0.006;
+  const padY = 0.004;
+  const x = clamp01(minX - padX);
+  const y = clamp01(minY - padY);
+  const right = clamp01(maxX + padX);
+  const bottom = clamp01(maxY + padY);
+  return {
+    x,
+    y,
+    w: Math.max(0.005, right - x),
+    h: Math.max(0.005, bottom - y),
+  };
 }
 
 function mergeLineRects(raw: NormalizedRect[]): NormalizedRect[] {
@@ -111,6 +152,7 @@ interface PdfPageSlotProps {
   flashingAnnotId: number | null;
   activeAnnotId: number | null;
   draftBoxRect: NormalizedRect | null;
+  draftBoxKind: "highlight" | "snip";
   draftColor: HighlightColor;
   registerRef: (pageNum: number, el: HTMLDivElement | null) => void;
 }
@@ -126,6 +168,7 @@ const PdfPageSlot: React.FC<PdfPageSlotProps> = React.memo(
     flashingAnnotId,
     activeAnnotId,
     draftBoxRect,
+    draftBoxKind,
     draftColor,
     registerRef,
   }) => {
@@ -298,7 +341,11 @@ const PdfPageSlot: React.FC<PdfPageSlotProps> = React.memo(
               )}
               {draftBoxRect && (
                 <div
-                  className={`pdf-highlight-rect hl-${draftColor} hl-kind-area hl-draft`}
+                  className={
+                    draftBoxKind === "snip"
+                      ? "pdf-highlight-rect hl-math-snip"
+                      : `pdf-highlight-rect hl-${draftColor} hl-kind-area hl-draft`
+                  }
                   style={{
                     left: `${draftBoxRect.x * 100}%`,
                     top: `${draftBoxRect.y * 100}%`,
@@ -325,11 +372,21 @@ interface PdfReaderPaneProps {
   activeDocument: DocumentItem | null;
   onUploadFile: (file: File) => Promise<void>;
   onQuoteToNotes: (quotedMarkdown: string) => void;
+  onInsertLatexToNotes: (latexSnippet: string) => void;
   onNotify: (message: string, kind?: "info" | "error") => void;
 }
 
 export const PdfReaderPane = forwardRef<PdfReaderHandle, PdfReaderPaneProps>(
-  ({ activeDocument, onUploadFile, onQuoteToNotes, onNotify }, ref) => {
+  (
+    {
+      activeDocument,
+      onUploadFile,
+      onQuoteToNotes,
+      onInsertLatexToNotes,
+      onNotify,
+    },
+    ref
+  ) => {
     const [pdfDoc, setPdfDoc] = useState<PDFDocumentProxy | null>(null);
     const [numPages, setNumPages] = useState<number>(0);
     const [currentPage, setCurrentPage] = useState<number>(1);
@@ -349,14 +406,23 @@ export const PdfReaderPane = forwardRef<PdfReaderHandle, PdfReaderPaneProps>(
     const [editingBookmarkId, setEditingBookmarkId] = useState<number | null>(null);
     const [editBookmarkLabel, setEditBookmarkLabel] = useState<string>("");
 
-    // Highlights / Annotations state
+    // Highlights / Annotations + Undo/Redo stacks
     const [annotations, setAnnotations] = useState<AnnotationItem[]>([]);
     const annotationsRef = useRef<AnnotationItem[]>([]);
     annotationsRef.current = annotations;
 
+    const [undoStack, setUndoStack] = useState<AnnotationHistoryEntry[]>([]);
+    const [redoStack, setRedoStack] = useState<AnnotationHistoryEntry[]>([]);
+    const undoStackRef = useRef<AnnotationHistoryEntry[]>([]);
+    const redoStackRef = useRef<AnnotationHistoryEntry[]>([]);
+    undoStackRef.current = undoStack;
+    redoStackRef.current = redoStack;
+    const isApplyingHistoryRef = useRef<boolean>(false);
+
     const [highlightsOpen, setHighlightsOpen] = useState<boolean>(false);
     const [activeColor, setActiveColor] = useState<HighlightColor>("yellow");
     const [boxMode, setBoxMode] = useState<boolean>(false);
+    const [snipMode, setSnipMode] = useState<boolean>(false);
     const [isExportingAnnotatedPdf, setIsExportingAnnotatedPdf] =
       useState<boolean>(false);
     const [flashingAnnotId, setFlashingAnnotId] = useState<number | null>(null);
@@ -372,6 +438,7 @@ export const PdfReaderPane = forwardRef<PdfReaderHandle, PdfReaderPaneProps>(
 
     const [areaDraft, setAreaDraft] = useState<{
       pageNumber: number;
+      kind: "highlight" | "snip";
       startX: number;
       startY: number;
       rect: NormalizedRect;
@@ -385,6 +452,19 @@ export const PdfReaderPane = forwardRef<PdfReaderHandle, PdfReaderPaneProps>(
       x: number;
       y: number;
       commentDraft: string;
+    } | null>(null);
+
+    // Phase 3: LaTeX Extraction Result Modal State
+    const [latexModal, setLatexModal] = useState<{
+      isLoading: boolean;
+      pageNumber: number;
+      latex: string;
+      ocrLatex: string;
+      textLatex: string;
+      activeSource: "ocr" | "text";
+      elapsedMs: number;
+      previewUrl: string | null;
+      error: string | null;
     } | null>(null);
 
     const scrollContainerRef = useRef<HTMLDivElement | null>(null);
@@ -416,6 +496,159 @@ export const PdfReaderPane = forwardRef<PdfReaderHandle, PdfReaderPaneProps>(
       }
       return map;
     }, [annotations]);
+
+    const pushHistory = useCallback((entry: AnnotationHistoryEntry) => {
+      setUndoStack((prev) => [...prev.slice(-49), entry]);
+      setRedoStack([]);
+    }, []);
+
+    // Undo last highlight / box action
+    const handleUndoHighlight = useCallback(async () => {
+      if (!activeDocument || isApplyingHistoryRef.current) return;
+      const stack = undoStackRef.current;
+      if (stack.length === 0) return;
+
+      const entry = stack[stack.length - 1];
+      isApplyingHistoryRef.current = true;
+      setInspectedAnnot(null);
+
+      try {
+        if (entry.kind === "create") {
+          await deleteAnnotation(entry.snapshot.id);
+          setAnnotations((prev) =>
+            prev.filter((a) => a.id !== entry.snapshot.id)
+          );
+        } else if (entry.kind === "delete") {
+          const restored = await createAnnotation(activeDocument.id, {
+            page_number: entry.snapshot.page_number,
+            kind: entry.snapshot.kind,
+            color: entry.snapshot.color,
+            rects: entry.snapshot.rects,
+            selected_text: entry.snapshot.selected_text,
+            comment: entry.snapshot.comment,
+            restore_id: entry.snapshot.id,
+          });
+          setAnnotations((prev) =>
+            [...prev, restored].sort(
+              (a, b) => a.page_number - b.page_number || a.id - b.id
+            )
+          );
+        } else if (entry.kind === "update") {
+          const reverted = await updateAnnotation(entry.id, entry.before);
+          setAnnotations((prev) =>
+            prev.map((a) => (a.id === entry.id ? reverted : a))
+          );
+        }
+
+        setUndoStack((prev) => prev.slice(0, -1));
+        setRedoStack((prev) => [...prev, entry]);
+      } catch (err) {
+        onNotify(
+          err instanceof Error ? err.message : "Undo failed.",
+          "error"
+        );
+      } finally {
+        isApplyingHistoryRef.current = false;
+      }
+    }, [activeDocument, onNotify]);
+
+    // Redo last undone highlight / box action
+    const handleRedoHighlight = useCallback(async () => {
+      if (!activeDocument || isApplyingHistoryRef.current) return;
+      const stack = redoStackRef.current;
+      if (stack.length === 0) return;
+
+      const entry = stack[stack.length - 1];
+      isApplyingHistoryRef.current = true;
+      setInspectedAnnot(null);
+
+      try {
+        if (entry.kind === "create") {
+          const restored = await createAnnotation(activeDocument.id, {
+            page_number: entry.snapshot.page_number,
+            kind: entry.snapshot.kind,
+            color: entry.snapshot.color,
+            rects: entry.snapshot.rects,
+            selected_text: entry.snapshot.selected_text,
+            comment: entry.snapshot.comment,
+            restore_id: entry.snapshot.id,
+          });
+          setAnnotations((prev) =>
+            [...prev, restored].sort(
+              (a, b) => a.page_number - b.page_number || a.id - b.id
+            )
+          );
+        } else if (entry.kind === "delete") {
+          await deleteAnnotation(entry.snapshot.id);
+          setAnnotations((prev) =>
+            prev.filter((a) => a.id !== entry.snapshot.id)
+          );
+        } else if (entry.kind === "update") {
+          const reapplied = await updateAnnotation(entry.id, entry.after);
+          setAnnotations((prev) =>
+            prev.map((a) => (a.id === entry.id ? reapplied : a))
+          );
+        }
+
+        setRedoStack((prev) => prev.slice(0, -1));
+        setUndoStack((prev) => [...prev, entry]);
+      } catch (err) {
+        onNotify(
+          err instanceof Error ? err.message : "Redo failed.",
+          "error"
+        );
+      } finally {
+        isApplyingHistoryRef.current = false;
+      }
+    }, [activeDocument, onNotify]);
+
+    // Focus-aware keyboard shortcuts: Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z / Ctrl+Y for PDF highlights
+    useEffect(() => {
+      const onKeyDown = (e: KeyboardEvent) => {
+        if (e.key === "Escape") {
+          setAreaDraft(null);
+          setBoxMode(false);
+          setSnipMode(false);
+          setInspectedAnnot(null);
+          return;
+        }
+
+        const mod = e.ctrlKey || e.metaKey;
+        if (!mod) return;
+
+        const active = document.activeElement as HTMLElement | null;
+        if (active) {
+          const tag = active.tagName;
+          if (
+            tag === "INPUT" ||
+            tag === "TEXTAREA" ||
+            active.isContentEditable ||
+            active.closest(".notes-pane")
+          ) {
+            return;
+          }
+        }
+
+        const keyLower = e.key.toLowerCase();
+        if (keyLower === "z" && !e.shiftKey) {
+          if (undoStackRef.current.length > 0) {
+            e.preventDefault();
+            void handleUndoHighlight();
+          }
+        } else if (
+          (keyLower === "z" && e.shiftKey) ||
+          (keyLower === "y" && !e.shiftKey)
+        ) {
+          if (redoStackRef.current.length > 0) {
+            e.preventDefault();
+            void handleRedoHighlight();
+          }
+        }
+      };
+
+      window.addEventListener("keydown", onKeyDown);
+      return () => window.removeEventListener("keydown", onKeyDown);
+    }, [handleRedoHighlight, handleUndoHighlight]);
 
     const scrollToPage = useCallback(
       (targetPage: number, yRatio?: number) => {
@@ -480,6 +713,8 @@ export const PdfReaderPane = forwardRef<PdfReaderHandle, PdfReaderPaneProps>(
       setSelectionPopup(null);
       setAreaDraft(null);
       setInspectedAnnot(null);
+      setUndoStack([]);
+      setRedoStack([]);
       pageElementsRef.current.clear();
 
       if (!activeDocument) {
@@ -596,15 +831,120 @@ export const PdfReaderPane = forwardRef<PdfReaderHandle, PdfReaderPaneProps>(
       setScale(fitted);
     };
 
-    // Start Box / Area highlight drag when Box Mode is active or Shift+Drag is held
+    /**
+     * Crop a normalized [0..1] rectangle directly from a rendered page's high-DPI canvas.
+     */
+    const cropPageCanvasRegion = useCallback(
+      async (
+        pageNumber: number,
+        normRect: NormalizedRect
+      ): Promise<{ blob: Blob; dataUrl: string } | null> => {
+        const pageEl = pageElementsRef.current.get(pageNumber);
+        const sourceCanvas = pageEl?.querySelector("canvas");
+        if (!sourceCanvas || sourceCanvas.width === 0 || sourceCanvas.height === 0) {
+          return null;
+        }
+
+        const sx = Math.max(0, Math.floor(normRect.x * sourceCanvas.width));
+        const sy = Math.max(0, Math.floor(normRect.y * sourceCanvas.height));
+        const sw = Math.min(
+          sourceCanvas.width - sx,
+          Math.max(8, Math.ceil(normRect.w * sourceCanvas.width))
+        );
+        const sh = Math.min(
+          sourceCanvas.height - sy,
+          Math.max(8, Math.ceil(normRect.h * sourceCanvas.height))
+        );
+
+        const offscreen = document.createElement("canvas");
+        offscreen.width = sw;
+        offscreen.height = sh;
+        const ctx = offscreen.getContext("2d");
+        if (!ctx) return null;
+
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, sw, sh);
+        ctx.drawImage(sourceCanvas, sx, sy, sw, sh, 0, 0, sw, sh);
+
+        const dataUrl = offscreen.toDataURL("image/png");
+        const blob = await new Promise<Blob | null>((resolve) =>
+          offscreen.toBlob((b) => resolve(b), "image/png")
+        );
+        if (!blob) return null;
+        return { blob, dataUrl };
+      },
+      []
+    );
+
+    const runLatexExtraction = useCallback(
+      async (params: {
+        pageNumber: number;
+        cropRect?: NormalizedRect;
+        selectedText?: string;
+        mode?: "auto" | "ocr" | "text";
+      }) => {
+        let cropped: { blob: Blob; dataUrl: string } | null = null;
+        if (params.cropRect) {
+          cropped = await cropPageCanvasRegion(params.pageNumber, params.cropRect);
+        }
+
+        setLatexModal({
+          isLoading: true,
+          pageNumber: params.pageNumber,
+          latex: "",
+          ocrLatex: "",
+          textLatex: "",
+          activeSource: "ocr",
+          elapsedMs: 0,
+          previewUrl: cropped?.dataUrl ?? null,
+          error: null,
+        });
+
+        try {
+          const res = await extractLatexFromPdf({
+            imageBlob: cropped?.blob ?? null,
+            selectedText: params.selectedText,
+            mode: params.mode ?? "auto",
+          });
+          setLatexModal({
+            isLoading: false,
+            pageNumber: params.pageNumber,
+            latex: res.latex,
+            ocrLatex: res.ocr_latex,
+            textLatex: res.text_latex,
+            activeSource: res.recommended_source,
+            elapsedMs: res.elapsed_ms,
+            previewUrl: cropped?.dataUrl ?? null,
+            error: null,
+          });
+        } catch (err) {
+          setLatexModal((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  isLoading: false,
+                  error:
+                    err instanceof Error
+                      ? err.message
+                      : "LaTeX recognition failed.",
+                }
+              : null
+          );
+        }
+      },
+      [cropPageCanvasRegion]
+    );
+
+    // Start Box Highlight (Box mode or Shift+Drag) OR Math LaTeX Snip (Snip mode or Alt+Drag)
     const handleViewportMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
       if (e.button !== 0) return;
       if ((e.target as HTMLElement).closest(".pdf-floating-popover")) {
         return;
       }
 
-      const wantBoxDrag = boxMode || e.shiftKey;
-      if (!wantBoxDrag) return;
+      const isMathSnipDrag = snipMode || e.altKey;
+      const isBoxHighlightDrag = !isMathSnipDrag && (boxMode || e.shiftKey);
+      if (!isMathSnipDrag && !isBoxHighlightDrag) return;
 
       const pageCard = (e.target as HTMLElement).closest<HTMLElement>(
         "[data-page-number]"
@@ -617,6 +957,7 @@ export const PdfReaderPane = forwardRef<PdfReaderHandle, PdfReaderPaneProps>(
       setSelectionPopup(null);
       setInspectedAnnot(null);
 
+      const dragKind: "highlight" | "snip" = isMathSnipDrag ? "snip" : "highlight";
       const pageNum = Number(pageCard.dataset.pageNumber || currentPage);
       const pageRect = pageCard.getBoundingClientRect();
       const startX = clamp01((e.clientX - pageRect.left) / pageRect.width);
@@ -625,6 +966,7 @@ export const PdfReaderPane = forwardRef<PdfReaderHandle, PdfReaderPaneProps>(
       isDraggingBoxRef.current = true;
       setAreaDraft({
         pageNumber: pageNum,
+        kind: dragKind,
         startX,
         startY,
         rect: { x: startX, y: startY, w: 0.001, h: 0.001 },
@@ -662,8 +1004,19 @@ export const PdfReaderPane = forwardRef<PdfReaderHandle, PdfReaderPaneProps>(
         const w = Math.abs(cx - startX);
         const h = Math.abs(cy - startY);
 
-        if (w < 0.012 || h < 0.01) {
+        if (w < 0.01 || h < 0.008) {
           setAreaDraft(null);
+          return;
+        }
+
+        if (dragKind === "snip") {
+          setAreaDraft(null);
+          setSnipMode(false);
+          void runLatexExtraction({
+            pageNumber: pageNum,
+            cropRect: { x, y, w, h },
+            mode: "ocr",
+          });
           return;
         }
 
@@ -674,13 +1027,14 @@ export const PdfReaderPane = forwardRef<PdfReaderHandle, PdfReaderPaneProps>(
 
         setAreaDraft({
           pageNumber: pageNum,
+          kind: "highlight",
           startX,
           startY,
           rect: { x, y, w, h },
           finalized: true,
           popoverX: Math.min(
-            Math.max(120, boxScreenCenterX),
-            contRect.width - 120
+            Math.max(130, boxScreenCenterX),
+            contRect.width - 130
           ),
           popoverY: Math.max(10, boxScreenTopY),
         });
@@ -690,7 +1044,6 @@ export const PdfReaderPane = forwardRef<PdfReaderHandle, PdfReaderPaneProps>(
       window.addEventListener("mouseup", onUp);
     };
 
-    // Detect text selection OR single-click on an existing highlight
     const handleViewportMouseUp = (e: React.MouseEvent<HTMLDivElement>) => {
       if (isDraggingBoxRef.current) return;
       if ((e.target as HTMLElement).closest(".pdf-floating-popover")) {
@@ -701,7 +1054,6 @@ export const PdfReaderPane = forwardRef<PdfReaderHandle, PdfReaderPaneProps>(
       const container = scrollContainerRef.current;
       if (!container) return;
 
-      // Case 1: Active text selection -> compute normalized rects on that page
       if (sel && !sel.isCollapsed) {
         const selectedText = sel.toString().replace(/\s+/g, " ").trim();
         const anchorNode = sel.anchorNode;
@@ -745,10 +1097,10 @@ export const PdfReaderPane = forwardRef<PdfReaderHandle, PdfReaderPaneProps>(
                 rects: mergedRects,
                 x: Math.min(
                   Math.max(
-                    135,
+                    165,
                     unionRect.left + unionRect.width / 2 - containerRect.left
                   ),
-                  containerRect.width - 135
+                  containerRect.width - 165
                 ),
                 y: Math.max(
                   10,
@@ -763,7 +1115,7 @@ export const PdfReaderPane = forwardRef<PdfReaderHandle, PdfReaderPaneProps>(
 
       setSelectionPopup(null);
 
-      // Case 2: Collapsed click -> hit-test existing highlights on that page
+      // Collapsed single click -> hit-test existing highlights
       const pageCard = (e.target as HTMLElement).closest<HTMLElement>(
         "[data-page-number]"
       );
@@ -837,6 +1189,7 @@ export const PdfReaderPane = forwardRef<PdfReaderHandle, PdfReaderPaneProps>(
             (a, b) => a.page_number - b.page_number || a.id - b.id
           )
         );
+        pushHistory({ kind: "create", snapshot: created });
         if (alsoCite) {
           onQuoteToNotes(
             `> ${selectionPopup.text} ([p. ${created.page_number}](#annot-${created.id}))`
@@ -871,6 +1224,7 @@ export const PdfReaderPane = forwardRef<PdfReaderHandle, PdfReaderPaneProps>(
             (a, b) => a.page_number - b.page_number || a.id - b.id
           )
         );
+        pushHistory({ kind: "create", snapshot: created });
         if (alsoCite) {
           onQuoteToNotes(
             `[Equation / Box Highlight, p. ${created.page_number}](#annot-${created.id})`
@@ -890,11 +1244,18 @@ export const PdfReaderPane = forwardRef<PdfReaderHandle, PdfReaderPaneProps>(
       annotId: number,
       updates: { color?: HighlightColor; comment?: string }
     ) => {
+      const existing = annotationsRef.current.find((a) => a.id === annotId);
+      if (!existing) return;
+      const before = { color: existing.color, comment: existing.comment };
       try {
         const updated = await updateAnnotation(annotId, updates);
         setAnnotations((prev) =>
           prev.map((a) => (a.id === annotId ? updated : a))
         );
+        const after = { color: updated.color, comment: updated.comment };
+        if (before.color !== after.color || before.comment !== after.comment) {
+          pushHistory({ kind: "update", id: annotId, before, after });
+        }
         setInspectedAnnot((curr) =>
           curr && curr.annotation.id === annotId
             ? {
@@ -913,9 +1274,13 @@ export const PdfReaderPane = forwardRef<PdfReaderHandle, PdfReaderPaneProps>(
     };
 
     const handleDeleteAnnotation = async (annotId: number) => {
+      const snapshot = annotationsRef.current.find((a) => a.id === annotId);
       try {
         await deleteAnnotation(annotId);
         setAnnotations((prev) => prev.filter((a) => a.id !== annotId));
+        if (snapshot) {
+          pushHistory({ kind: "delete", snapshot });
+        }
         setInspectedAnnot((curr) =>
           curr?.annotation.id === annotId ? null : curr
         );
@@ -1021,6 +1386,16 @@ export const PdfReaderPane = forwardRef<PdfReaderHandle, PdfReaderPaneProps>(
         );
       }
     };
+
+    const renderedModalKatex = useMemo(() => {
+      if (!latexModal || !latexModal.latex.trim()) return "";
+      return katex.renderToString(latexModal.latex.trim(), {
+        displayMode: true,
+        throwOnError: false,
+        trust: false,
+        strict: "ignore",
+      });
+    }, [latexModal]);
 
     const isCurrentPageBookmarked = bookmarks.some(
       (b) => b.page_number === currentPage
@@ -1129,13 +1504,51 @@ export const PdfReaderPane = forwardRef<PdfReaderHandle, PdfReaderPaneProps>(
           <div className="pdf-right-group">
             <button
               type="button"
+              className="toolbar-btn"
+              disabled={!pdfDoc || undoStack.length === 0}
+              onClick={() => void handleUndoHighlight()}
+              title="Undo highlight / box (Ctrl+Z)"
+            >
+              <Undo2 size={14} />
+            </button>
+
+            <button
+              type="button"
+              className="toolbar-btn"
+              disabled={!pdfDoc || redoStack.length === 0}
+              onClick={() => void handleRedoHighlight()}
+              title="Redo highlight / box (Ctrl+Shift+Z)"
+            >
+              <Redo2 size={14} />
+            </button>
+
+            <button
+              type="button"
+              className={`toolbar-btn text-btn snip-toggle-btn ${
+                snipMode ? "active" : ""
+              }`}
+              disabled={!pdfDoc}
+              onClick={() => {
+                setSnipMode((v) => !v);
+                setBoxMode(false);
+                setAreaDraft(null);
+              }}
+              title="Snip equation or text region to LaTeX (or hold Alt + Drag anytime)"
+            >
+              <ScanText size={13} />
+              <span>Snip LaTeX</span>
+            </button>
+
+            <button
+              type="button"
               className={`toolbar-btn text-btn ${boxMode ? "active" : ""}`}
               disabled={!pdfDoc}
               onClick={() => {
                 setBoxMode((v) => !v);
+                setSnipMode(false);
                 setAreaDraft(null);
               }}
-              title="Draw rectangular box highlight around equations or diagrams (or hold Shift + Drag anytime)"
+              title="Draw rectangular box highlight (or hold Shift + Drag anytime)"
             >
               <SquareDashedMousePointer size={13} />
               <span>Box</span>
@@ -1228,7 +1641,7 @@ export const PdfReaderPane = forwardRef<PdfReaderHandle, PdfReaderPaneProps>(
             {annotations.length === 0 ? (
               <p className="bookmarks-empty">
                 No highlights yet — select text on the PDF or click <strong>Box</strong>{" "}
-                (or <code>Shift + Drag</code>) to highlight equations and figures.
+                (<code>Shift + Drag</code>) to highlight equations and figures.
               </p>
             ) : (
               <div className="bookmarks-list">
@@ -1377,6 +1790,162 @@ export const PdfReaderPane = forwardRef<PdfReaderHandle, PdfReaderPaneProps>(
           </div>
         )}
 
+        {/* Phase 3: LaTeX Extraction Result Card */}
+        {latexModal && (
+          <div className="latex-ocr-card">
+            <div className="latex-ocr-header">
+              <div className="latex-ocr-title">
+                <Sigma size={15} className="snip-accent-icon" />
+                <strong>LaTeX Extracted (p. {latexModal.pageNumber})</strong>
+                {!latexModal.isLoading && latexModal.elapsedMs > 0 && (
+                  <span className="ocr-speed-pill">{latexModal.elapsedMs} ms</span>
+                )}
+              </div>
+
+              <div className="latex-ocr-modes">
+                {latexModal.ocrLatex && latexModal.textLatex && (
+                  <div className="ocr-source-switch">
+                    <button
+                      type="button"
+                      className={latexModal.activeSource === "ocr" ? "active" : ""}
+                      onClick={() =>
+                        setLatexModal((curr) =>
+                          curr
+                            ? {
+                                ...curr,
+                                activeSource: "ocr",
+                                latex: curr.ocrLatex,
+                              }
+                            : null
+                        )
+                      }
+                    >
+                      Formula OCR
+                    </button>
+                    <button
+                      type="button"
+                      className={latexModal.activeSource === "text" ? "active" : ""}
+                      onClick={() =>
+                        setLatexModal((curr) =>
+                          curr
+                            ? {
+                                ...curr,
+                                activeSource: "text",
+                                latex: curr.textLatex,
+                              }
+                            : null
+                        )
+                      }
+                    >
+                      Text + Symbols
+                    </button>
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={() => setLatexModal(null)}
+                  title="Close LaTeX panel"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            </div>
+
+            {latexModal.isLoading ? (
+              <div className="latex-ocr-loading">
+                {latexModal.previewUrl && (
+                  <img
+                    src={latexModal.previewUrl}
+                    alt="Cropped PDF formula"
+                    className="ocr-crop-thumb"
+                  />
+                )}
+                <span>Recognizing mathematical notation via local ONNX...</span>
+              </div>
+            ) : latexModal.error ? (
+              <div className="latex-ocr-error">{latexModal.error}</div>
+            ) : (
+              <>
+                <div className="latex-ocr-body">
+                  {latexModal.previewUrl && (
+                    <div className="ocr-crop-box" title="Original PDF crop">
+                      <img
+                        src={latexModal.previewUrl}
+                        alt="Original PDF equation crop"
+                      />
+                    </div>
+                  )}
+                  <div
+                    className="ocr-katex-preview"
+                    dangerouslySetInnerHTML={{ __html: renderedModalKatex }}
+                  />
+                </div>
+
+                <textarea
+                  className="ocr-latex-input"
+                  rows={2}
+                  value={latexModal.latex}
+                  onChange={(e) =>
+                    setLatexModal((curr) =>
+                      curr ? { ...curr, latex: e.target.value } : null
+                    )
+                  }
+                  spellCheck={false}
+                  aria-label="Extracted LaTeX code"
+                />
+
+                <div className="latex-ocr-actions">
+                  <button
+                    type="button"
+                    className="btn-primary btn-xs"
+                    onClick={() => {
+                      onInsertLatexToNotes(`$${latexModal.latex.trim()}$`);
+                      setLatexModal(null);
+                    }}
+                  >
+                    Insert Inline ($...$)
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-primary btn-xs"
+                    onClick={() => {
+                      onInsertLatexToNotes(
+                        `\n$$\n${latexModal.latex.trim()}\n$$\n`
+                      );
+                      setLatexModal(null);
+                    }}
+                  >
+                    Insert Block ($$...$$)
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-ghost-dark-xs"
+                    onClick={() => {
+                      onInsertLatexToNotes(latexModal.latex.trim());
+                      setLatexModal(null);
+                    }}
+                  >
+                    Insert Raw
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-ghost-dark-xs"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(latexModal.latex.trim());
+                      onNotify("Copied LaTeX code to clipboard.");
+                    }}
+                  >
+                    <Copy size={11} />
+                    <span>Copy LaTeX</span>
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        )}
+
         <div
           ref={(node) => {
             scrollContainerRef.current = node;
@@ -1384,12 +1953,14 @@ export const PdfReaderPane = forwardRef<PdfReaderHandle, PdfReaderPaneProps>(
               setScrollRootEl(node);
             }
           }}
-          className={`pdf-scroll-viewport ${boxMode ? "box-cursor" : ""}`}
+          className={`pdf-scroll-viewport ${
+            boxMode || snipMode ? "box-cursor" : ""
+          }`}
           onScroll={handleScroll}
           onMouseDown={handleViewportMouseDown}
           onMouseUp={handleViewportMouseUp}
         >
-          {/* Text Selection Highlight & Cite Popover */}
+          {/* Text Selection Highlight, Cite & LaTeX Popover */}
           {selectionPopup && (
             <div
               className="pdf-selection-popover pdf-floating-popover"
@@ -1412,6 +1983,27 @@ export const PdfReaderPane = forwardRef<PdfReaderHandle, PdfReaderPaneProps>(
                 ))}
               </div>
               <span className="popover-sep" />
+              <button
+                type="button"
+                className="popover-latex-btn"
+                onClick={() => {
+                  const unionRect = unionNormalizedRects(selectionPopup.rects);
+                  const text = selectionPopup.text;
+                  const pageNum = selectionPopup.pageNumber;
+                  window.getSelection()?.removeAllRanges();
+                  setSelectionPopup(null);
+                  void runLatexExtraction({
+                    pageNumber: pageNum,
+                    cropRect: unionRect,
+                    selectedText: text,
+                    mode: "auto",
+                  });
+                }}
+                title="Convert selected formula or math text into LaTeX"
+              >
+                <Sigma size={13} />
+                <span>LaTeX</span>
+              </button>
               <button
                 type="button"
                 onClick={() => void handleCreateTextHighlight(activeColor, true)}
@@ -1441,6 +2033,7 @@ export const PdfReaderPane = forwardRef<PdfReaderHandle, PdfReaderPaneProps>(
                   setSelectionPopup(null);
                   onNotify("Copied selection to clipboard.");
                 }}
+                title="Copy plain text"
               >
                 <Copy size={13} />
               </button>
@@ -1448,7 +2041,7 @@ export const PdfReaderPane = forwardRef<PdfReaderHandle, PdfReaderPaneProps>(
           )}
 
           {/* Finalized Area / Box Highlight Confirm Popover */}
-          {areaDraft?.finalized && (
+          {areaDraft?.finalized && areaDraft.kind === "highlight" && (
             <div
               className="pdf-selection-popover pdf-floating-popover"
               style={{
@@ -1521,6 +2114,25 @@ export const PdfReaderPane = forwardRef<PdfReaderHandle, PdfReaderPaneProps>(
                   <button
                     type="button"
                     className="inspector-action-btn"
+                    onClick={() => {
+                      const ann = inspectedAnnot.annotation;
+                      const unionRect = unionNormalizedRects(ann.rects);
+                      setInspectedAnnot(null);
+                      void runLatexExtraction({
+                        pageNumber: ann.page_number,
+                        cropRect: unionRect,
+                        selectedText: ann.selected_text || undefined,
+                        mode: ann.selected_text ? "auto" : "ocr",
+                      });
+                    }}
+                    title="Extract LaTeX from this highlighted region"
+                  >
+                    <Sigma size={12} />
+                    <span>LaTeX</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="inspector-action-btn"
                     onClick={() => citeExistingAnnotation(inspectedAnnot.annotation)}
                     title="Insert clickable citation link into Notes"
                   >
@@ -1583,8 +2195,9 @@ export const PdfReaderPane = forwardRef<PdfReaderHandle, PdfReaderPaneProps>(
             <div className="pdf-empty-state">
               <h3>Select or upload a PDF to begin studying</h3>
               <p>
-                Highlight text or Shift+Drag boxes over equations, insert clickable
-                citations into your LaTeX notes, and export annotated PDFs.
+                Alt+Drag to snip any equation into LaTeX, Shift+Drag for box
+                highlights, Ctrl+Z to undo/redo highlights, and cite directly in
+                notes.
               </p>
             </div>
           ) : (
@@ -1605,6 +2218,7 @@ export const PdfReaderPane = forwardRef<PdfReaderHandle, PdfReaderPaneProps>(
                       ? areaDraft.rect
                       : null
                   }
+                  draftBoxKind={areaDraft?.kind ?? "highlight"}
                   draftColor={activeColor}
                   registerRef={registerPageRef}
                 />
@@ -1622,9 +2236,11 @@ export const PdfReaderPane = forwardRef<PdfReaderHandle, PdfReaderPaneProps>(
           {pdfDoc && (
             <span>
               Page {currentPage} of {numPages} ·{" "}
-              {boxMode
-                ? "Box Highlight Mode (Drag over equation/figure)"
-                : `${annotations.length} highlights · Shift+Drag for box highlight`}
+              {snipMode
+                ? "LaTeX Snip Mode (Drag box over any equation)"
+                : boxMode
+                  ? "Box Highlight Mode (Drag over equation/figure)"
+                  : "Alt+Drag: Snip LaTeX · Shift+Drag: Box Highlight · Ctrl+Z: Undo"}
             </span>
           )}
         </footer>

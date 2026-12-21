@@ -40,6 +40,7 @@ import { renderMarkdownWithMath } from "../utils/markdownMathRenderer";
 export interface NotesEditorHandle {
   flushPendingSave: () => Promise<void>;
   insertCitationText: (snippet: string) => void;
+  insertAtEditorCursor: (snippet: string) => void;
 }
 
 interface NotesEditorPaneProps {
@@ -189,13 +190,26 @@ export const NotesEditorPane = forwardRef<NotesEditorHandle, NotesEditorPaneProp
       view.focus();
     }, []);
 
+    const insertAtEditorCursor = useCallback((snippet: string) => {
+      const view = editorViewRef.current;
+      if (!view || !currentDocIdRef.current) return;
+
+      const { from, to } = view.state.selection.main;
+      view.dispatch({
+        changes: { from, to, insert: snippet },
+        selection: { anchor: from + snippet.length },
+      });
+      view.focus();
+    }, []);
+
     useImperativeHandle(
       ref,
       () => ({
         flushPendingSave,
         insertCitationText,
+        insertAtEditorCursor,
       }),
-      [flushPendingSave, insertCitationText]
+      [flushPendingSave, insertCitationText, insertAtEditorCursor]
     );
 
     // Mount CodeMirror 6 instance once

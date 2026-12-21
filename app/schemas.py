@@ -70,6 +70,7 @@ class CreateAnnotationRequest(BaseModel):
     rects: list[NormalizedRect] = Field(..., min_length=1, max_length=200)
     selected_text: str = ""
     comment: str = ""
+    restore_id: Optional[int] = Field(default=None, ge=1)
 
 
 class UpdateAnnotationRequest(BaseModel):

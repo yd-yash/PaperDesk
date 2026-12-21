@@ -1,6 +1,6 @@
 [project]
 name = "paperdesk"
-version = "0.3.0"
+version = "0.4.0"
 description = "Local-first & web-deployable academic workspace for side-by-side PDF study and Markdown + LaTeX note-taking."
 readme = "README.md"
 license = "MIT"
@@ -11,6 +11,9 @@ dependencies = [
     "python-multipart>=0.0.18",
     "pydantic>=2.10.0",
     "typst>=0.12.0",
+    "rapid-latex-ocr>=0.0.8",
+    "pillow>=10.0.0",
+    "requests>=2.31.0",
 ]
 
 [project.optional-dependencies]

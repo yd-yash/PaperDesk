@@ -4,6 +4,7 @@ import type {
   BookmarkItem,
   DocumentItem,
   HighlightColor,
+  LatexOcrResult,
   NormalizedRect,
   NotesData,
 } from "./types";
@@ -164,6 +165,7 @@ export async function createAnnotation(
     rects: NormalizedRect[];
     selected_text?: string;
     comment?: string;
+    restore_id?: number;
   }
 ): Promise<AnnotationItem> {
   const res = await fetch(`/api/documents/${documentId}/annotations`, {
@@ -199,4 +201,28 @@ export async function deleteAnnotation(annotationId: number): Promise<void> {
     method: "DELETE",
   });
   await parseJsonOrThrow(res, "Unable to delete highlight.");
+}
+
+export async function extractLatexFromPdf(params: {
+  imageBlob?: Blob | null;
+  selectedText?: string;
+  mode?: "auto" | "ocr" | "text";
+}): Promise<LatexOcrResult> {
+  const form = new FormData();
+  if (params.imageBlob) {
+    form.append("image", params.imageBlob, "snip.png");
+  }
+  if (params.selectedText) {
+    form.append("selected_text", params.selectedText);
+  }
+  form.append("mode", params.mode ?? "auto");
+
+  const res = await fetch("/api/ocr/latex", {
+    method: "POST",
+    body: form,
+  });
+  return parseJsonOrThrow<LatexOcrResult>(
+    res,
+    "Unable to convert selection to LaTeX."
+  );
 }

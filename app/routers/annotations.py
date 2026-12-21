@@ -88,30 +88,62 @@ def create_annotation(
     comment = payload.comment.strip()
     created_at = datetime.now(timezone.utc).isoformat()
 
-    cursor = db.execute(
-        """
-        INSERT INTO annotations
-            (document_id, page_number, kind, color, rects_json,
-             selected_text, comment, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        """,
-        (
-            doc_id,
-            payload.page_number,
-            payload.kind,
-            payload.color,
-            rects_json,
-            selected_text,
-            comment,
-            created_at,
-        ),
-    )
+    use_explicit_id = False
+    if payload.restore_id is not None:
+        existing_id = db.execute(
+            "SELECT id FROM annotations WHERE id = ?",
+            (payload.restore_id,),
+        ).fetchone()
+        if existing_id is None:
+            use_explicit_id = True
+
+    if use_explicit_id:
+        cursor = db.execute(
+            """
+            INSERT INTO annotations
+                (id, document_id, page_number, kind, color, rects_json,
+                 selected_text, comment, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                payload.restore_id,
+                doc_id,
+                payload.page_number,
+                payload.kind,
+                payload.color,
+                rects_json,
+                selected_text,
+                comment,
+                created_at,
+            ),
+        )
+        new_id = payload.restore_id
+    else:
+        cursor = db.execute(
+            """
+            INSERT INTO annotations
+                (document_id, page_number, kind, color, rects_json,
+                 selected_text, comment, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                doc_id,
+                payload.page_number,
+                payload.kind,
+                payload.color,
+                rects_json,
+                selected_text,
+                comment,
+                created_at,
+            ),
+        )
+        new_id = cursor.lastrowid
     db.commit()
 
     return {
         "message": "Annotation created successfully.",
         "annotation": {
-            "id": cursor.lastrowid,
+            "id": new_id,
             "document_id": doc_id,
             "page_number": payload.page_number,
             "kind": payload.kind,

@@ -268,6 +268,59 @@ def test_annotations_crud_citation_pdf_export_and_cascade(client: TestClient):
     del_one = client.delete(f"/api/annotations/{area_id}")
     assert del_one.status_code == 200
 
+    # Undo deletion with exact restore_id so (#annot-ID) links never break
+    restored = client.post(
+        f"/api/documents/{doc_id}/annotations",
+        json={
+            "page_number": 2,
+            "kind": "area",
+            "color": "blue",
+            "rects": [{"x": 0.2, "y": 0.4, "w": 0.5, "h": 0.14}],
+            "comment": "Parseval identity box",
+            "restore_id": area_id,
+        },
+    )
+    assert restored.status_code == 201
+    assert restored.json()["annotation"]["id"] == area_id
+
     remaining = client.get(f"/api/documents/{doc_id}/annotations")
-    assert remaining.json()["total"] == 1
+    assert remaining.json()["total"] == 2
+
+
+def test_latex_ocr_and_unicode_math_extraction(client: TestClient):
+    import io
+    from PIL import Image, ImageDraw
+
+    # 1. Text + Unicode math symbol extraction
+    text_resp = client.post(
+        "/api/ocr/latex",
+        data={
+            "selected_text": "∀ ε > 0, ∃ δ > 0 : x ∈ ℝ² ⇒ f(x) ≤ ∞",
+            "mode": "text",
+        },
+    )
+    assert text_resp.status_code == 200, text_resp.text
+    body = text_resp.json()
+    assert "\\forall" in body["latex"]
+    assert "\\mathbb{R}" in body["latex"]
+    assert "^{2}" in body["latex"]
+    assert "\\implies" in body["latex"]
+
+    # 2. Image snip ONNX Math OCR extraction
+    img = Image.new("RGB", (240, 72), "white")
+    draw = ImageDraw.Draw(img)
+    draw.text((30, 26), "a + b = c", fill="black")
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+
+    ocr_resp = client.post(
+        "/api/ocr/latex",
+        files={"image": ("snip.png", buf.getvalue(), "image/png")},
+        data={"mode": "ocr"},
+    )
+    assert ocr_resp.status_code == 200, ocr_resp.text
+    ocr_body = ocr_resp.json()
+    assert isinstance(ocr_body["latex"], str) and len(ocr_body["latex"]) > 0
+    assert ocr_body["elapsed_ms"] > 0
+
 

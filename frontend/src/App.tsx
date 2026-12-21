@@ -210,7 +210,7 @@ export const App: React.FC = () => {
           <div className="brand">
             <BookOpen size={18} className="brand-icon" />
             <h1>PaperDesk</h1>
-            <span className="version-tag">v0.3</span>
+            <span className="version-tag">v0.4</span>
           </div>
         </div>
 
@@ -260,6 +260,9 @@ export const App: React.FC = () => {
             onUploadFile={handleUploadFile}
             onQuoteToNotes={(quoted) =>
               notesEditorRef.current?.insertCitationText(quoted)
+            }
+            onInsertLatexToNotes={(latexSnippet) =>
+              notesEditorRef.current?.insertAtEditorCursor(latexSnippet)
             }
             onNotify={notify}
           />
