@@ -1,0 +1,222 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Resolve PaperDesk project root even when invoked via ~/.local/bin/paperdesk symlink
+SOURCE_PATH="$(readlink -f "${BASH_SOURCE[0]}")"
+PROJECT_DIR="$(cd "$(dirname "$SOURCE_PATH")/.." && pwd)"
+
+HOST="${PAPERDESK_HOST:-127.0.0.1}"
+PORT="${PAPERDESK_PORT:-8000}"
+APP_URL="http://${HOST}:${PORT}"
+
+VENV_DIR="${PAPERDESK_VENV:-$HOME/envs/paperdesk}"
+UVICORN_BIN="${VENV_DIR}/bin/uvicorn"
+
+INSTANCE_DIR="${PROJECT_DIR}/instance"
+PID_FILE="${INSTANCE_DIR}/paperdesk.pid"
+LOG_FILE="${INSTANCE_DIR}/paperdesk.log"
+
+mkdir -p "$INSTANCE_DIR"
+
+# Locate npm (either already on PATH or via fnm)
+run_npm() {
+  if command -v npm >/dev/null 2>&1; then
+    npm "$@"
+  elif [ -x "$HOME/.local/share/fnm/fnm" ]; then
+    "$HOME/.local/share/fnm/fnm" exec --using=lts-latest npm "$@"
+  else
+    echo "Error: npm not found on PATH or in ~/.local/share/fnm." >&2
+    exit 1
+  fi
+}
+
+flush_and_stop() {
+  local stopped=0
+
+  # 1. Flush SQLite WAL checkpoint if PaperDesk API is responding
+  if curl -fsS -X POST "${APP_URL}/api/system/flush" >/dev/null 2>&1; then
+    echo "[paperdesk] Flushed and saved database state."
+  fi
+
+  # 2. Gracefully stop tracked PID
+  if [ -f "$PID_FILE" ]; then
+    local pid
+    pid="$(cat "$PID_FILE" 2>/dev/null || true)"
+    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+      echo "[paperdesk] Stopping running server (PID ${pid})..."
+      kill -TERM "$pid" 2>/dev/null || true
+      for _ in {1..25}; do
+        if ! kill -0 "$pid" 2>/dev/null; then
+          break
+        fi
+        sleep 0.2
+      done
+      stopped=1
+    fi
+    rm -f "$PID_FILE"
+  fi
+
+  # 3. Also clean up any stray uvicorn process still bound to PORT
+  if command -v lsof >/dev/null 2>&1; then
+    local port_pids
+    port_pids="$(lsof -ti "tcp:${PORT}" 2>/dev/null || true)"
+    if [ -n "$port_pids" ]; then
+      for p in $port_pids; do
+        kill -TERM "$p" 2>/dev/null || true
+      done
+      for _ in {1..20}; do
+        if [ -z "$(lsof -ti "tcp:${PORT}" 2>/dev/null || true)" ]; then
+          break
+        fi
+        sleep 0.2
+      done
+      stopped=1
+    fi
+  fi
+
+  return 0
+}
+
+build_frontend_if_needed() {
+  local force_build="${1:-0}"
+  local dist_index="${PROJECT_DIR}/frontend/dist/index.html"
+
+  if [ "$force_build" = "1" ] || [ ! -f "$dist_index" ]; then
+    echo "[paperdesk] Building frontend..."
+    (cd "${PROJECT_DIR}/frontend" && run_npm run build)
+    return 0
+  fi
+
+  # Auto-rebuild if any frontend source/config file changed since last build
+  local changed
+  changed="$(find "${PROJECT_DIR}/frontend/src" \
+    "${PROJECT_DIR}/frontend/index.html" \
+    "${PROJECT_DIR}/frontend/package.json" \
+    "${PROJECT_DIR}/frontend/vite.config.ts" \
+    -newer "$dist_index" -print -quit 2>/dev/null || true)"
+
+  if [ -n "$changed" ]; then
+    echo "[paperdesk] Frontend changes detected — rebuilding..."
+    (cd "${PROJECT_DIR}/frontend" && run_npm run build)
+  fi
+}
+
+open_browser() {
+  if command -v xdg-open >/dev/null 2>&1; then
+    nohup xdg-open "$APP_URL" </dev/null >/dev/null 2>&1 &
+  elif command -v sensible-browser >/dev/null 2>&1; then
+    nohup sensible-browser "$APP_URL" </dev/null >/dev/null 2>&1 &
+  else
+    echo "[paperdesk] Open ${APP_URL} in your browser."
+  fi
+}
+
+start_and_open() {
+  local force_build="${1:-0}"
+  local auto_open="${2:-1}"
+
+  if [ ! -x "$UVICORN_BIN" ]; then
+    echo "Error: Virtual environment not found at ${VENV_DIR}." >&2
+    echo "Create it with: uv venv ~/envs/paperdesk --python 3.12 && VIRTUAL_ENV=~/envs/paperdesk uv pip install -e '${PROJECT_DIR}[dev]'" >&2
+    exit 1
+  fi
+
+  flush_and_stop
+  build_frontend_if_needed "$force_build"
+
+  echo "[paperdesk] Starting PaperDesk server at ${APP_URL}..."
+  cd "$PROJECT_DIR"
+  nohup "$UVICORN_BIN" run:app \
+    --host "$HOST" \
+    --port "$PORT" \
+    --reload \
+    --reload-dir "${PROJECT_DIR}/app" \
+    </dev/null >"$LOG_FILE" 2>&1 &
+
+  local new_pid=$!
+  echo "$new_pid" >"$PID_FILE"
+
+  # Wait until FastAPI reports healthy
+  local ready=0
+  for _ in {1..40}; do
+    if curl -fsS "${APP_URL}/api/health" >/dev/null 2>&1; then
+      ready=1
+      break
+    fi
+    if ! kill -0 "$new_pid" 2>/dev/null; then
+      echo "Error: PaperDesk server exited unexpectedly. Last log lines:" >&2
+      tail -n 25 "$LOG_FILE" >&2 || true
+      exit 1
+    fi
+    sleep 0.2
+  done
+
+  if [ "$ready" != "1" ]; then
+    echo "Error: Timed out waiting for PaperDesk at ${APP_URL}." >&2
+    tail -n 25 "$LOG_FILE" >&2 || true
+    exit 1
+  fi
+
+  echo "[paperdesk] Ready at ${APP_URL} (PID ${new_pid}, logs: ${LOG_FILE})"
+  if [ "$auto_open" = "1" ]; then
+    echo "[paperdesk] Opening browser..."
+    open_browser
+  fi
+}
+
+show_status() {
+  if curl -fsS "${APP_URL}/api/health" >/dev/null 2>&1; then
+    local pid="unknown"
+    [ -f "$PID_FILE" ] && pid="$(cat "$PID_FILE")"
+    echo "[paperdesk] Running at ${APP_URL} (PID: ${pid})"
+  else
+    echo "[paperdesk] Stopped."
+  fi
+}
+
+CMD="${1:-reload}"
+case "$CMD" in
+  reload|start|restart)
+    start_and_open 0 1
+    ;;
+  --rebuild|rebuild)
+    start_and_open 1 1
+    ;;
+  --no-open)
+    start_and_open 0 0
+    ;;
+  open)
+    if ! curl -fsS "${APP_URL}/api/health" >/dev/null 2>&1; then
+      start_and_open 0 1
+    else
+      open_browser
+    fi
+    ;;
+  stop)
+    flush_and_stop
+    echo "[paperdesk] Stopped."
+    ;;
+  status)
+    show_status
+    ;;
+  logs)
+    tail -n 50 -f "$LOG_FILE"
+    ;;
+  -h|--help|help)
+    cat <<EOF
+Usage: paperdesk [command]
+
+Commands:
+  (default) | reload   Flush/save state, rebuild UI if modified, reload server, and open browser
+  rebuild | --rebuild  Force a clean frontend rebuild, reload server, and open browser
+  open                 Open PaperDesk in browser (starts server if not running)
+  stop                 Flush database to disk and stop the background server
+  status               Check whether PaperDesk is currently running
+  logs                 Follow server logs (${LOG_FILE})
+EOF
+    ;;
+  *)
+    echo "Unknown command: $CMD (run 'paperdesk --help' for usage)" >&2
+    exit 1
+    ;;
+esac
