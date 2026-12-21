@@ -1,4 +1,12 @@
-import type { BookmarkItem, DocumentItem, NotesData } from "./types";
+import type {
+  AnnotationItem,
+  AnnotationKind,
+  BookmarkItem,
+  DocumentItem,
+  HighlightColor,
+  NormalizedRect,
+  NotesData,
+} from "./types";
 
 async function parseJsonOrThrow<T>(response: Response, fallbackError: string): Promise<T> {
   const data = await response.json().catch(() => ({}));
@@ -136,4 +144,59 @@ export async function deleteBookmark(bookmarkId: number): Promise<void> {
     method: "DELETE",
   });
   await parseJsonOrThrow(res, "Unable to delete bookmark.");
+}
+
+export async function fetchAnnotations(documentId: string): Promise<AnnotationItem[]> {
+  const res = await fetch(`/api/documents/${documentId}/annotations`);
+  const data = await parseJsonOrThrow<{ annotations: AnnotationItem[]; total: number }>(
+    res,
+    "Unable to load highlights."
+  );
+  return data.annotations;
+}
+
+export async function createAnnotation(
+  documentId: string,
+  payload: {
+    page_number: number;
+    kind: AnnotationKind;
+    color: HighlightColor;
+    rects: NormalizedRect[];
+    selected_text?: string;
+    comment?: string;
+  }
+): Promise<AnnotationItem> {
+  const res = await fetch(`/api/documents/${documentId}/annotations`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await parseJsonOrThrow<{ annotation: AnnotationItem }>(
+    res,
+    "Unable to save highlight."
+  );
+  return data.annotation;
+}
+
+export async function updateAnnotation(
+  annotationId: number,
+  payload: { color?: HighlightColor; comment?: string }
+): Promise<AnnotationItem> {
+  const res = await fetch(`/api/annotations/${annotationId}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await parseJsonOrThrow<{ annotation: AnnotationItem }>(
+    res,
+    "Unable to update highlight."
+  );
+  return data.annotation;
+}
+
+export async function deleteAnnotation(annotationId: number): Promise<void> {
+  const res = await fetch(`/api/annotations/${annotationId}`, {
+    method: "DELETE",
+  });
+  await parseJsonOrThrow(res, "Unable to delete highlight.");
 }

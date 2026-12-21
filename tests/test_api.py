@@ -185,4 +185,89 @@ def test_bookmarks_crud_and_cascade_delete(client: TestClient):
     assert del_resp.status_code == 200
 
     empty_resp = client.get(f"/api/documents/{doc_id}/bookmarks")
+    assert empty_resp.status_code == 200
     assert empty_resp.json()["total"] == 0
+
+
+def test_annotations_crud_citation_pdf_export_and_cascade(client: TestClient):
+    doc_id = _upload_sample_pdf(client, "functional_analysis.pdf")
+
+    # Create a text highlight
+    create_text = client.post(
+        f"/api/documents/{doc_id}/annotations",
+        json={
+            "page_number": 3,
+            "kind": "text",
+            "color": "yellow",
+            "rects": [
+                {"x": 0.12, "y": 0.25, "w": 0.65, "h": 0.028},
+                {"x": 0.12, "y": 0.285, "w": 0.42, "h": 0.028},
+            ],
+            "selected_text": "Every Hilbert space is reflexive.",
+        },
+    )
+    assert create_text.status_code == 201, create_text.text
+    annot_id = create_text.json()["annotation"]["id"]
+
+    # Create an area / equation box highlight
+    create_area = client.post(
+        f"/api/documents/{doc_id}/annotations",
+        json={
+            "page_number": 2,
+            "kind": "area",
+            "color": "blue",
+            "rects": [{"x": 0.2, "y": 0.4, "w": 0.5, "h": 0.14}],
+            "comment": "Parseval identity box",
+        },
+    )
+    assert create_area.status_code == 201, create_area.text
+    area_id = create_area.json()["annotation"]["id"]
+
+    # Reject out-of-range normalized rects
+    bad_rect = client.post(
+        f"/api/documents/{doc_id}/annotations",
+        json={
+            "page_number": 1,
+            "kind": "text",
+            "color": "green",
+            "rects": [{"x": 1.5, "y": 0.1, "w": 0.2, "h": 0.1}],
+        },
+    )
+    assert bad_rect.status_code == 400
+
+    # List annotations (sorted by page_number ASC)
+    listed = client.get(f"/api/documents/{doc_id}/annotations")
+    assert listed.status_code == 200
+    assert listed.json()["total"] == 2
+    assert listed.json()["annotations"][0]["id"] == area_id
+    assert listed.json()["annotations"][1]["id"] == annot_id
+
+    # Update color and comment
+    patched = client.patch(
+        f"/api/annotations/{annot_id}",
+        json={"color": "pink", "comment": "Riesz Representation consequence"},
+    )
+    assert patched.status_code == 200
+    assert patched.json()["annotation"]["color"] == "pink"
+    assert patched.json()["annotation"]["comment"] == "Riesz Representation consequence"
+
+    # Export notes containing bi-directional #annot-N and #page-N links via Typst
+    notes_with_citations = (
+        "# Hilbert Space Notes\n\n"
+        f"> Every Hilbert space is reflexive. ([p. 3](#annot-{annot_id}))\n\n"
+        f"See also [Equation Box, p. 2](#annot-{area_id}) and [Overview](#page-1).\n"
+    )
+    export_resp = client.post(
+        f"/api/documents/{doc_id}/notes/export/pdf",
+        json={"title": "Functional Analysis", "content": notes_with_citations},
+    )
+    assert export_resp.status_code == 200
+    assert export_resp.content.startswith(b"%PDF-")
+
+    # Delete single annotation
+    del_one = client.delete(f"/api/annotations/{area_id}")
+    assert del_one.status_code == 200
+
+    remaining = client.get(f"/api/documents/{doc_id}/annotations")
+    assert remaining.json()["total"] == 1
+

@@ -45,6 +45,7 @@ export interface NotesEditorHandle {
 interface NotesEditorPaneProps {
   activeDocument: DocumentItem | null;
   onNotify: (message: string, kind?: "info" | "error") => void;
+  onJumpToCitation?: (target: { annotationId?: number; pageNumber?: number }) => void;
 }
 
 const AUTOSAVE_DELAY_MS = 700;
@@ -56,7 +57,7 @@ function countWords(text: string): number {
 }
 
 export const NotesEditorPane = forwardRef<NotesEditorHandle, NotesEditorPaneProps>(
-  ({ activeDocument, onNotify }, ref) => {
+  ({ activeDocument, onNotify, onJumpToCitation }, ref) => {
     const [viewMode, setViewMode] = useState<EditorViewMode>("split");
     const [content, setContent] = useState<string>("");
     const [saveStatus, setSaveStatus] = useState<SaveStatus>("idle");
@@ -74,6 +75,8 @@ export const NotesEditorPane = forwardRef<NotesEditorHandle, NotesEditorPaneProp
     const autosaveTimerRef = useRef<number | null>(null);
     const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
     const loadReqIdRef = useRef<number>(0);
+    const onJumpRef = useRef(onJumpToCitation);
+    onJumpRef.current = onJumpToCitation;
 
     const enqueueSave = useCallback(
       async (docId: string, textToSave: string): Promise<boolean> => {
@@ -233,6 +236,9 @@ export const NotesEditorPane = forwardRef<NotesEditorHandle, NotesEditorPaneProp
               }
               void enqueueSave(docId, contentRef.current);
             }
+          },
+          onJumpToCitation: (target) => {
+            onJumpRef.current?.(target);
           },
         }),
       });
@@ -705,7 +711,31 @@ export const NotesEditorPane = forwardRef<NotesEditorHandle, NotesEditorPaneProp
           </div>
 
           {viewMode !== "edit" && (
-            <div className="markdown-preview">
+            <div
+              className="markdown-preview"
+              onClick={(e) => {
+                const link = (e.target as HTMLElement).closest<HTMLAnchorElement>(
+                  "a.pd-citation-badge, a[href^='#annot-'], a[href^='#page-']"
+                );
+                if (!link) return;
+                const annotAttr = link.dataset.annotId;
+                const pageAttr = link.dataset.pageNumber;
+                const href = link.getAttribute("href") || "";
+                if (annotAttr) {
+                  e.preventDefault();
+                  onJumpToCitation?.({ annotationId: Number(annotAttr) });
+                } else if (pageAttr) {
+                  e.preventDefault();
+                  onJumpToCitation?.({ pageNumber: Number(pageAttr) });
+                } else if (href.startsWith("#annot-")) {
+                  e.preventDefault();
+                  onJumpToCitation?.({ annotationId: Number(href.slice(7)) });
+                } else if (href.startsWith("#page-")) {
+                  e.preventDefault();
+                  onJumpToCitation?.({ pageNumber: Number(href.slice(6)) });
+                }
+              }}
+            >
               {!activeDocument ? (
                 <p className="preview-placeholder">
                   Select a document to preview its notes.

@@ -54,3 +54,41 @@ class BookmarkSummary(BaseModel):
 class BookmarkListResponse(BaseModel):
     bookmarks: list[BookmarkSummary]
     total: int
+
+
+class NormalizedRect(BaseModel):
+    x: float = Field(..., ge=0.0, le=1.0)
+    y: float = Field(..., ge=0.0, le=1.0)
+    w: float = Field(..., gt=0.0, le=1.0)
+    h: float = Field(..., gt=0.0, le=1.0)
+
+
+class CreateAnnotationRequest(BaseModel):
+    page_number: int = Field(..., ge=1)
+    kind: str = Field(default="text", pattern="^(text|area)$")
+    color: str = Field(default="yellow", pattern="^(yellow|green|blue|pink)$")
+    rects: list[NormalizedRect] = Field(..., min_length=1, max_length=200)
+    selected_text: str = ""
+    comment: str = ""
+
+
+class UpdateAnnotationRequest(BaseModel):
+    color: Optional[str] = Field(default=None, pattern="^(yellow|green|blue|pink)$")
+    comment: Optional[str] = None
+
+
+class AnnotationSummary(BaseModel):
+    id: int
+    document_id: str
+    page_number: int
+    kind: str
+    color: str
+    rects: list[NormalizedRect]
+    selected_text: str
+    comment: str
+    created_at: str
+
+
+class AnnotationListResponse(BaseModel):
+    annotations: list[AnnotationSummary]
+    total: int

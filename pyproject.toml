@@ -1,6 +1,6 @@
 [project]
 name = "paperdesk"
-version = "0.2.0"
+version = "0.3.0"
 description = "Local-first & web-deployable academic workspace for side-by-side PDF study and Markdown + LaTeX note-taking."
 readme = "README.md"
 license = "MIT"

@@ -88,6 +88,27 @@ def init_db(database_path: Path) -> None:
             """
         )
 
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS annotations (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                document_id TEXT NOT NULL,
+                page_number INTEGER NOT NULL,
+                kind TEXT NOT NULL DEFAULT 'text',
+                color TEXT NOT NULL DEFAULT 'yellow',
+                rects_json TEXT NOT NULL,
+                selected_text TEXT NOT NULL DEFAULT '',
+                comment TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (document_id)
+                    REFERENCES documents(id)
+                    ON DELETE CASCADE,
+                CHECK (page_number >= 1),
+                CHECK (kind IN ('text', 'area'))
+            )
+            """
+        )
+
         conn.commit()
     finally:
         conn.close()

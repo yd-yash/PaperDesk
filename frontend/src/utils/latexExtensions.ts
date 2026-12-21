@@ -26,6 +26,7 @@ import {
   placeholder as cmPlaceholder,
   ViewPlugin,
   type ViewUpdate,
+  WidgetType,
 } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 
@@ -311,6 +312,24 @@ const paperdeskEditorTheme = EditorView.theme(
       borderRadius: "3px",
       padding: "0 2px",
     },
+    ".cm-citation-chip": {
+      display: "inline-flex",
+      alignItems: "center",
+      marginLeft: "4px",
+      padding: "0 5px",
+      borderRadius: "4px",
+      backgroundColor: "rgba(59, 130, 246, 0.22)",
+      border: "1px solid rgba(96, 165, 250, 0.45)",
+      color: "#93c5fd",
+      fontSize: "11px",
+      lineHeight: "1.35",
+      cursor: "pointer",
+      userSelect: "none",
+    },
+    ".cm-citation-chip:hover": {
+      backgroundColor: "#2563eb",
+      color: "#ffffff",
+    },
     ".cm-tooltip": {
       backgroundColor: "#1e293b",
       border: "1px solid #334155",
@@ -326,6 +345,91 @@ const paperdeskEditorTheme = EditorView.theme(
   { dark: true }
 );
 
+class CitationJumpWidget extends WidgetType {
+  readonly target: { annotationId?: number; pageNumber?: number };
+  readonly onJump: (target: { annotationId?: number; pageNumber?: number }) => void;
+
+  constructor(
+    target: { annotationId?: number; pageNumber?: number },
+    onJump: (target: { annotationId?: number; pageNumber?: number }) => void
+  ) {
+    super();
+    this.target = target;
+    this.onJump = onJump;
+  }
+
+  eq(other: CitationJumpWidget): boolean {
+    return (
+      this.target.annotationId === other.target.annotationId &&
+      this.target.pageNumber === other.target.pageNumber
+    );
+  }
+
+  toDOM(): HTMLElement {
+    const span = document.createElement("span");
+    span.className = "cm-citation-chip";
+    span.textContent = "↗ PDF";
+    span.title = this.target.annotationId
+      ? `Jump to highlight #${this.target.annotationId} in PDF`
+      : `Jump to PDF page ${this.target.pageNumber}`;
+    span.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.onJump(this.target);
+    });
+    return span;
+  }
+}
+
+function createCitationJumpPlugin(
+  onJump: (target: { annotationId?: number; pageNumber?: number }) => void
+): Extension {
+  return ViewPlugin.fromClass(
+    class {
+      decorations: DecorationSet;
+
+      constructor(view: EditorView) {
+        this.decorations = this.compute(view);
+      }
+
+      update(update: ViewUpdate) {
+        if (update.docChanged || update.viewportChanged) {
+          this.decorations = this.compute(update.view);
+        }
+      }
+
+      compute(view: EditorView): DecorationSet {
+        const widgets = [];
+        const regex = /\[[^\]]+\]\(#(annot|page)-(\d+)\)/g;
+
+        for (const { from, to } of view.visibleRanges) {
+          const slice = view.state.doc.sliceString(from, to);
+          let match: RegExpExecArray | null;
+          while ((match = regex.exec(slice)) !== null) {
+            const kind = match[1];
+            const idNum = Number(match[2]);
+            const endPos = from + match.index + match[0].length;
+            const target =
+              kind === "annot"
+                ? { annotationId: idNum }
+                : { pageNumber: idNum };
+            widgets.push(
+              Decoration.widget({
+                widget: new CitationJumpWidget(target, onJump),
+                side: 1,
+              }).range(endPos)
+            );
+          }
+        }
+        return Decoration.set(widgets, true);
+      }
+    },
+    {
+      decorations: (v) => v.decorations,
+    }
+  );
+}
+
 export const quickMathCompartment = new Compartment();
 
 export function createNotesEditorExtensions(options: {
@@ -333,6 +437,7 @@ export function createNotesEditorExtensions(options: {
   enableQuickMath: boolean;
   onChange: (value: string) => void;
   onSaveShortcut: () => void;
+  onJumpToCitation?: (target: { annotationId?: number; pageNumber?: number }) => void;
 }): Extension[] {
   return [
     history(),
@@ -347,6 +452,9 @@ export function createNotesEditorExtensions(options: {
     syntaxHighlighting(paperdeskHighlightStyle),
     paperdeskEditorTheme,
     mathDecorationPlugin,
+    ...(options.onJumpToCitation
+      ? [createCitationJumpPlugin(options.onJumpToCitation)]
+      : []),
     cmPlaceholder(options.placeholderText),
     autocompletion({
       override: [latexCompletionSource],

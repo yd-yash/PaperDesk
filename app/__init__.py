@@ -9,7 +9,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.config import Settings
 from app.database import checkpoint_db, init_db
-from app.routers import bookmarks, documents, notes
+from app.routers import annotations, bookmarks, documents, notes
 
 
 def create_app(settings: Optional[Settings] = None) -> FastAPI:
@@ -67,7 +67,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
 
     @app.get("/api/health", tags=["system"])
     def health_check():
-        return {"status": "ok", "version": "0.2.0"}
+        return {"status": "ok", "version": "0.3.0"}
 
     @app.post("/api/system/flush", tags=["system"])
     def flush_system_state():
@@ -77,6 +77,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     app.include_router(documents.router)
     app.include_router(notes.router)
     app.include_router(bookmarks.router)
+    app.include_router(annotations.router)
 
     dist_dir = resolved_settings.frontend_dist_dir
     assets_dir = dist_dir / "assets"

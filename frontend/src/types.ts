@@ -14,6 +14,28 @@ export interface BookmarkItem {
   created_at: string;
 }
 
+export type HighlightColor = "yellow" | "green" | "blue" | "pink";
+export type AnnotationKind = "text" | "area";
+
+export interface NormalizedRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface AnnotationItem {
+  id: number;
+  document_id: string;
+  page_number: number;
+  kind: AnnotationKind;
+  color: HighlightColor;
+  rects: NormalizedRect[];
+  selected_text: string;
+  comment: string;
+  created_at: string;
+}
+
 export interface NotesData {
   document_id: string;
   content: string;

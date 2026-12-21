@@ -70,10 +70,24 @@ export function renderMarkdownWithMath(markdownSource: string): string {
 
   // 5. Parse Markdown and sanitize user HTML
   const parsedMarkdown = marked.parse(protectedText, { async: false }) as string;
-  const sanitized = DOMPurify.sanitize(parsedMarkdown);
+  const sanitized = DOMPurify.sanitize(parsedMarkdown, {
+    ADD_ATTR: ["target"],
+  });
 
-  // 6. Inject rendered KaTeX output (already safe with trust: false)
-  return sanitized.replace(
+  // 6. Decorate internal PDF citation links (#annot-N and #page-N) as clickable badges
+  const withCitations = sanitized.replace(
+    /<a\s+href="#(annot|page)-(\d+)"([^>]*)>([\s\S]*?)<\/a>/gi,
+    (_m, kind: string, idStr: string, rest: string, inner: string) => {
+      const dataAttr =
+        kind.toLowerCase() === "annot"
+          ? `data-annot-id="${idStr}"`
+          : `data-page-number="${idStr}"`;
+      return `<a href="#${kind.toLowerCase()}-${idStr}" class="pd-citation-badge" ${dataAttr}${rest}>↗ ${inner}</a>`;
+    }
+  );
+
+  // 7. Inject rendered KaTeX output (already safe with trust: false)
+  return withCitations.replace(
     /@@PDMATH_(\d+)@@/g,
     (_m, idxStr) => mathHtmlBlocks[Number(idxStr)] ?? ""
   );

@@ -11,7 +11,10 @@ import {
   NotesEditorPane,
   type NotesEditorHandle,
 } from "./components/NotesEditorPane";
-import { PdfReaderPane } from "./components/PdfReaderPane";
+import {
+  PdfReaderPane,
+  type PdfReaderHandle,
+} from "./components/PdfReaderPane";
 import type { DocumentItem } from "./types";
 
 interface ToastMessage {
@@ -34,6 +37,7 @@ export const App: React.FC = () => {
 
   const workspaceRef = useRef<HTMLDivElement | null>(null);
   const notesEditorRef = useRef<NotesEditorHandle | null>(null);
+  const pdfReaderRef = useRef<PdfReaderHandle | null>(null);
   const isResizingRef = useRef<boolean>(false);
 
   const notify = useCallback((text: string, kind: "info" | "error" = "info") => {
@@ -206,7 +210,7 @@ export const App: React.FC = () => {
           <div className="brand">
             <BookOpen size={18} className="brand-icon" />
             <h1>PaperDesk</h1>
-            <span className="version-tag">v0.2</span>
+            <span className="version-tag">v0.3</span>
           </div>
         </div>
 
@@ -251,6 +255,7 @@ export const App: React.FC = () => {
           }}
         >
           <PdfReaderPane
+            ref={pdfReaderRef}
             activeDocument={activeDocument}
             onUploadFile={handleUploadFile}
             onQuoteToNotes={(quoted) =>
@@ -271,6 +276,9 @@ export const App: React.FC = () => {
             ref={notesEditorRef}
             activeDocument={activeDocument}
             onNotify={notify}
+            onJumpToCitation={(target) =>
+              pdfReaderRef.current?.jumpToTarget(target)
+            }
           />
         </div>
       </main>

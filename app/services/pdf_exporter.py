@@ -71,10 +71,17 @@ def _render_inline(text: str, use_mitex: bool = True) -> str:
         text,
     )
 
-    # 3. Links: [label](url)
+    # 3. Links: [label](url) — render internal #annot-N / #page-N citations as clean badges
     def replace_link(match: re.Match) -> str:
         label = _escape_typst_text(match.group(1))
-        url = _escape_typst_string(match.group(2).strip())
+        raw_url = match.group(2).strip()
+        if raw_url.startswith("#annot-") or raw_url.startswith("#page-"):
+            return stash(
+                f'#box(fill: rgb("#eff6ff"), stroke: 0.4pt + rgb("#93c5fd"), '
+                f'inset: (x: 4pt, y: 1.5pt), radius: 3pt)'
+                f'[#text(size: 8.5pt, weight: "semibold", fill: rgb("#1d4ed8"))[{label}]]'
+            )
+        url = _escape_typst_string(raw_url)
         return stash(f'#link("{url}")[#text(fill: rgb("#1d4ed8"))[{label}]]')
 
     text = re.sub(r"\[([^\]]+)\]\(([^)\s]+)\)", replace_link, text)
