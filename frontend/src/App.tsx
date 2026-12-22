@@ -334,6 +334,19 @@ export const App: React.FC = () => {
                 <span>Sign Out</span>
               </button>
             </div>
+          ) : authStatus?.auth_mode === "browser_only" ? (
+            <span
+              className="quota-pill"
+              title="All PDFs, highlights, and notes stay private inside your browser's local IndexedDB storage"
+            >
+              <HardDrive size={12} />
+              <span>
+                Browser Storage
+                {quota && quota.used_storage_bytes > 0
+                  ? ` · ${formatMB(quota.used_storage_bytes)}`
+                  : " · Local & Private"}
+              </span>
+            </span>
           ) : (
             <span className="workspace-subtitle">Math &amp; Research Workspace</span>
           )}

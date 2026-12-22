@@ -57,7 +57,7 @@ export interface QuotaInfo {
 }
 
 export interface AuthStatus {
-  auth_mode: "local" | "multi_user";
+  auth_mode: "local" | "multi_user" | "browser_only";
   authenticated: boolean;
   user: AuthUser | null;
   quotas: QuotaInfo | null;

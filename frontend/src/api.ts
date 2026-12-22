@@ -10,8 +10,33 @@ import type {
   NormalizedRect,
   NotesData,
 } from "./types";
+import {
+  idbCreateAnnotation,
+  idbCreateBookmark,
+  idbDeleteAnnotation,
+  idbDeleteBookmark,
+  idbDeleteDocument,
+  idbGetNotes,
+  idbGetTotalUsedBytes,
+  idbListAnnotations,
+  idbListBookmarks,
+  idbListDocuments,
+  idbRenameBookmark,
+  idbRenameDocument,
+  idbResolveDocumentUrl,
+  idbSaveNotes,
+  idbUpdateAnnotation,
+  idbUploadDocument,
+} from "./utils/browserDb";
+import { runBrowserLatexExtraction } from "./utils/browserLatexOcr";
 
-async function parseJsonOrThrow<T>(response: Response, fallbackError: string): Promise<T> {
+export const IS_STATIC_BROWSER_MODE =
+  import.meta.env.VITE_STATIC_MODE === "true";
+
+async function parseJsonOrThrow<T>(
+  response: Response,
+  fallbackError: string
+): Promise<T> {
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     const message =
@@ -24,11 +49,14 @@ async function parseJsonOrThrow<T>(response: Response, fallbackError: string): P
 }
 
 export async function fetchDocuments(): Promise<DocumentItem[]> {
+  if (IS_STATIC_BROWSER_MODE) {
+    return idbListDocuments();
+  }
   const res = await fetch("/api/documents");
-  const data = await parseJsonOrThrow<{ documents: DocumentItem[]; total: number }>(
-    res,
-    "Unable to fetch documents."
-  );
+  const data = await parseJsonOrThrow<{
+    documents: DocumentItem[];
+    total: number;
+  }>(res, "Unable to fetch documents.");
   return data.documents;
 }
 
@@ -38,6 +66,9 @@ export async function uploadDocument(file: File): Promise<{
   display_name: string;
   file_size: number;
 }> {
+  if (IS_STATIC_BROWSER_MODE) {
+    return idbUploadDocument(file);
+  }
   const formData = new FormData();
   formData.append("pdf", file);
   const res = await fetch("/api/documents", {
@@ -51,6 +82,9 @@ export async function renameDocument(
   documentId: string,
   displayName: string
 ): Promise<{ document_id: string; display_name: string }> {
+  if (IS_STATIC_BROWSER_MODE) {
+    return idbRenameDocument(documentId, displayName);
+  }
   const res = await fetch(`/api/documents/${documentId}/rename`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
@@ -60,17 +94,28 @@ export async function renameDocument(
 }
 
 export async function deleteDocument(documentId: string): Promise<void> {
+  if (IS_STATIC_BROWSER_MODE) {
+    return idbDeleteDocument(documentId);
+  }
   const res = await fetch(`/api/documents/${documentId}`, {
     method: "DELETE",
   });
   await parseJsonOrThrow(res, "Unable to delete document.");
 }
 
-export function getDocumentFileUrl(documentId: string): string {
+export async function resolveDocumentFileUrl(
+  documentId: string
+): Promise<string> {
+  if (IS_STATIC_BROWSER_MODE) {
+    return idbResolveDocumentUrl(documentId);
+  }
   return `/api/documents/${documentId}/file`;
 }
 
 export async function fetchNotes(documentId: string): Promise<NotesData> {
+  if (IS_STATIC_BROWSER_MODE) {
+    return idbGetNotes(documentId);
+  }
   const res = await fetch(`/api/documents/${documentId}/notes`);
   return parseJsonOrThrow<NotesData>(res, "Unable to load notes.");
 }
@@ -79,6 +124,9 @@ export async function saveNotes(
   documentId: string,
   content: string
 ): Promise<{ updated_at: string }> {
+  if (IS_STATIC_BROWSER_MODE) {
+    return idbSaveNotes(documentId, content);
+  }
   const res = await fetch(`/api/documents/${documentId}/notes`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
@@ -105,11 +153,14 @@ export async function exportNotesPdf(
 }
 
 export async function fetchBookmarks(documentId: string): Promise<BookmarkItem[]> {
+  if (IS_STATIC_BROWSER_MODE) {
+    return idbListBookmarks(documentId);
+  }
   const res = await fetch(`/api/documents/${documentId}/bookmarks`);
-  const data = await parseJsonOrThrow<{ bookmarks: BookmarkItem[]; total: number }>(
-    res,
-    "Unable to load bookmarks."
-  );
+  const data = await parseJsonOrThrow<{
+    bookmarks: BookmarkItem[];
+    total: number;
+  }>(res, "Unable to load bookmarks.");
   return data.bookmarks;
 }
 
@@ -118,6 +169,9 @@ export async function createBookmark(
   pageNumber: number,
   label: string
 ): Promise<BookmarkItem> {
+  if (IS_STATIC_BROWSER_MODE) {
+    return idbCreateBookmark(documentId, pageNumber, label);
+  }
   const res = await fetch(`/api/documents/${documentId}/bookmarks`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -134,6 +188,9 @@ export async function renameBookmark(
   bookmarkId: number,
   label: string
 ): Promise<void> {
+  if (IS_STATIC_BROWSER_MODE) {
+    return idbRenameBookmark(bookmarkId, label);
+  }
   const res = await fetch(`/api/bookmarks/${bookmarkId}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
@@ -143,18 +200,26 @@ export async function renameBookmark(
 }
 
 export async function deleteBookmark(bookmarkId: number): Promise<void> {
+  if (IS_STATIC_BROWSER_MODE) {
+    return idbDeleteBookmark(bookmarkId);
+  }
   const res = await fetch(`/api/bookmarks/${bookmarkId}`, {
     method: "DELETE",
   });
   await parseJsonOrThrow(res, "Unable to delete bookmark.");
 }
 
-export async function fetchAnnotations(documentId: string): Promise<AnnotationItem[]> {
+export async function fetchAnnotations(
+  documentId: string
+): Promise<AnnotationItem[]> {
+  if (IS_STATIC_BROWSER_MODE) {
+    return idbListAnnotations(documentId);
+  }
   const res = await fetch(`/api/documents/${documentId}/annotations`);
-  const data = await parseJsonOrThrow<{ annotations: AnnotationItem[]; total: number }>(
-    res,
-    "Unable to load highlights."
-  );
+  const data = await parseJsonOrThrow<{
+    annotations: AnnotationItem[];
+    total: number;
+  }>(res, "Unable to load highlights.");
   return data.annotations;
 }
 
@@ -170,6 +235,9 @@ export async function createAnnotation(
     restore_id?: number;
   }
 ): Promise<AnnotationItem> {
+  if (IS_STATIC_BROWSER_MODE) {
+    return idbCreateAnnotation(documentId, payload);
+  }
   const res = await fetch(`/api/documents/${documentId}/annotations`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -186,6 +254,9 @@ export async function updateAnnotation(
   annotationId: number,
   payload: { color?: HighlightColor; comment?: string }
 ): Promise<AnnotationItem> {
+  if (IS_STATIC_BROWSER_MODE) {
+    return idbUpdateAnnotation(annotationId, payload);
+  }
   const res = await fetch(`/api/annotations/${annotationId}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
@@ -199,6 +270,9 @@ export async function updateAnnotation(
 }
 
 export async function deleteAnnotation(annotationId: number): Promise<void> {
+  if (IS_STATIC_BROWSER_MODE) {
+    return idbDeleteAnnotation(annotationId);
+  }
   const res = await fetch(`/api/annotations/${annotationId}`, {
     method: "DELETE",
   });
@@ -210,6 +284,9 @@ export async function extractLatexFromPdf(params: {
   selectedText?: string;
   mode?: "auto" | "ocr" | "text";
 }): Promise<LatexOcrResult> {
+  if (IS_STATIC_BROWSER_MODE) {
+    return runBrowserLatexExtraction(params);
+  }
   const form = new FormData();
   if (params.imageBlob) {
     form.append("image", params.imageBlob, "snip.png");
@@ -230,8 +307,28 @@ export async function extractLatexFromPdf(params: {
 }
 
 export async function fetchAuthStatus(): Promise<AuthStatus> {
+  if (IS_STATIC_BROWSER_MODE) {
+    const usedBytes = await idbGetTotalUsedBytes();
+    return {
+      auth_mode: "browser_only",
+      authenticated: true,
+      user: {
+        id: "browser",
+        email: "local-browser@paperdesk",
+        display_name: "Browser Workspace",
+      },
+      quotas: {
+        max_upload_bytes: 500 * 1024 * 1024,
+        user_storage_quota_bytes: 0,
+        used_storage_bytes: usedBytes,
+      },
+    };
+  }
   const res = await fetch("/api/auth/me", { credentials: "same-origin" });
-  return parseJsonOrThrow<AuthStatus>(res, "Unable to check authentication status.");
+  return parseJsonOrThrow<AuthStatus>(
+    res,
+    "Unable to check authentication status."
+  );
 }
 
 export async function registerAccount(params: {

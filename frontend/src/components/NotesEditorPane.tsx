@@ -28,7 +28,12 @@ import {
   Zap,
 } from "lucide-react";
 import "katex/dist/katex.min.css";
-import { exportNotesPdf, fetchNotes, saveNotes } from "../api";
+import {
+  exportNotesPdf,
+  fetchNotes,
+  IS_STATIC_BROWSER_MODE,
+  saveNotes,
+} from "../api";
 import type { DocumentItem, EditorViewMode, SaveStatus } from "../types";
 import {
   createNotesEditorExtensions,
@@ -354,6 +359,23 @@ export const NotesEditorPane = forwardRef<NotesEditorHandle, NotesEditorPaneProp
           autosaveTimerRef.current = null;
         }
 
+        if (IS_STATIC_BROWSER_MODE) {
+          void saveNotes(docId, latest)
+            .then(() => {
+              lastSavedContentRef.current = latest;
+              if (localStorage.getItem(`paperdesk-draft-${docId}`) === latest) {
+                localStorage.removeItem(`paperdesk-draft-${docId}`);
+              }
+              if (currentDocIdRef.current === docId) {
+                setSaveStatus("saved");
+              }
+            })
+            .catch(() => {
+              // Draft remains in localStorage
+            });
+          return;
+        }
+
         void fetch(`/api/documents/${docId}/notes`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
@@ -401,6 +423,11 @@ export const NotesEditorPane = forwardRef<NotesEditorHandle, NotesEditorPaneProp
     const handleExportTypstPdf = async () => {
       if (!activeDocument) return;
       setExportMenuOpen(false);
+      if (IS_STATIC_BROWSER_MODE) {
+        await flushPendingSave();
+        handlePrintNotes();
+        return;
+      }
       setIsExportingPdf(true);
       try {
         await flushPendingSave();
@@ -471,10 +498,15 @@ export const NotesEditorPane = forwardRef<NotesEditorHandle, NotesEditorPaneProp
   <title>${title} — Notes</title>
   ${katexStyles}
   <style>
-    body { background: #fff !important; color: #0f172a !important; font-family: Georgia, serif; max-width: 780px; margin: 32px auto; padding: 0 24px; line-height: 1.65; overflow: visible !important; height: auto !important; }
-    h1, h2, h3 { color: #0f172a; margin-top: 1.4em; }
+    @page { size: A4; margin: 22mm; }
+    body { background: #fff !important; color: #0f172a !important; font-family: Georgia, "Times New Roman", serif; max-width: 760px; margin: 24px auto; padding: 0 20px; line-height: 1.68; overflow: visible !important; height: auto !important; }
+    h1, h2, h3 { color: #0f172a; margin-top: 1.35em; }
     blockquote { border-left: 3px solid #2563eb; background: #f8fafc; padding: 8px 14px; margin: 12px 0; color: #1e293b; }
     pre { background: #f1f5f9; padding: 12px; border-radius: 6px; overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; margin: 14px 0; }
+    th, td { border: 1px solid #cbd5e1; padding: 7px 10px; text-align: left; }
+    th { background: #f1f5f9; }
+    .pd-citation-badge { display: inline-block; padding: 1px 6px; border-radius: 4px; background: #eff6ff; border: 1px solid #93c5fd; color: #1d4ed8 !important; text-decoration: none; font-size: 0.85em; }
     .katex-block { margin: 14px 0; text-align: center; }
   </style>
 </head>
@@ -576,7 +608,11 @@ export const NotesEditorPane = forwardRef<NotesEditorHandle, NotesEditorPaneProp
                     <FileDown size={14} />
                     <div>
                       <strong>Export Academic PDF</strong>
-                      <span>Compiled via Typst + LaTeX math</span>
+                      <span>
+                        {IS_STATIC_BROWSER_MODE
+                          ? "A4 KaTeX PDF (Save as PDF)"
+                          : "Compiled via Typst + LaTeX math"}
+                      </span>
                     </div>
                   </button>
                   <button type="button" onClick={handleDownloadMarkdown}>

@@ -4,8 +4,9 @@ PaperDesk is a local-first and web-deployable academic study workspace for readi
 
 ## Features (v1.0)
 
-- **Dual-Mode Architecture (`local` & `multi_user` Web Deployment)**:
-  - **Local Mode (Default):** Zero-login single-user experience powered by SQLite + local disk (`paperdesk` CLI or `docker compose up`).
+- **Three Ways to Run (Browser-Only `.github.io`, Local Laptop, or Multi-User Cloud)**:
+  - **Excalidraw-Style Static Web App (`VITE_STATIC_MODE=true` on GitHub Pages):** Zero server required—stores PDFs, notes, bookmarks, and highlights privately inside each visitor's browser `IndexedDB`, and runs LaTeX Math OCR client-side in WebAssembly via `@huggingface/transformers`.
+  - **Local Mode (Default):** Zero-login single-user experience powered by FastAPI + SQLite + Typst + local CPU ONNX (`paperdesk` CLI or `docker compose up`).
   - **Public Web Mode (`PAPERDESK_AUTH_MODE=multi_user`):** Account registration & sign-in (`HttpOnly` sessions), strict per-user document/note/highlight isolation, per-user storage quotas, sliding-window rate limiting, bounded async OCR workers, and **S3 / Cloudflare R2** object storage support.
 - **PDF Equation Snip & Selection → LaTeX Extraction**:
   - Click **Snip LaTeX** in the PDF toolbar—or hold `Alt + Drag` anywhere on a PDF page—to crop any equation, matrix, or derivation into clean LaTeX via local CPU-friendly ONNX (`RapidLaTeXOCR`).

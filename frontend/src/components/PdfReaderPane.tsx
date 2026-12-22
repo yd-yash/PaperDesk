@@ -45,8 +45,9 @@ import {
   extractLatexFromPdf,
   fetchAnnotations,
   fetchBookmarks,
-  getDocumentFileUrl,
+  IS_STATIC_BROWSER_MODE,
   renameBookmark,
+  resolveDocumentFileUrl,
   updateAnnotation,
 } from "../api";
 import type {
@@ -731,12 +732,17 @@ export const PdfReaderPane = forwardRef<PdfReaderHandle, PdfReaderPaneProps>(
       }
 
       setIsLoadingPdf(true);
-      const loadingTask = pdfjsLib.getDocument({
-        url: getDocumentFileUrl(activeDocument.id),
-      });
+      let activeLoadingTask: pdfjsLib.PDFDocumentLoadingTask | null = null;
 
-      loadingTask.promise
+      resolveDocumentFileUrl(activeDocument.id)
+        .then((fileUrl) => {
+          if (cancelled) return;
+          const loadingTask = pdfjsLib.getDocument({ url: fileUrl });
+          activeLoadingTask = loadingTask;
+          return loadingTask.promise;
+        })
         .then(async (loadedDoc) => {
+          if (!loadedDoc) return;
           if (cancelled) {
             await loadedDoc.destroy();
             return;
@@ -786,7 +792,9 @@ export const PdfReaderPane = forwardRef<PdfReaderHandle, PdfReaderPaneProps>(
 
       return () => {
         cancelled = true;
-        void loadingTask.destroy();
+        if (activeLoadingTask) {
+          void activeLoadingTask.destroy();
+        }
       };
     }, [activeDocument, onNotify]);
 
@@ -1310,10 +1318,8 @@ export const PdfReaderPane = forwardRef<PdfReaderHandle, PdfReaderPaneProps>(
       if (!activeDocument) return;
       setIsExportingAnnotatedPdf(true);
       try {
-        const blob = await buildAnnotatedPdfBlob(
-          getDocumentFileUrl(activeDocument.id),
-          annotations
-        );
+        const pdfUrl = await resolveDocumentFileUrl(activeDocument.id);
+        const blob = await buildAnnotatedPdfBlob(pdfUrl, annotations);
         const stem = (
           activeDocument.display_name || activeDocument.filename
         ).replace(/\.pdf$/i, "");
@@ -1862,7 +1868,11 @@ export const PdfReaderPane = forwardRef<PdfReaderHandle, PdfReaderPaneProps>(
                     className="ocr-crop-thumb"
                   />
                 )}
-                <span>Recognizing mathematical notation via local ONNX...</span>
+                <span>
+                  {IS_STATIC_BROWSER_MODE
+                    ? "Recognizing LaTeX in browser via WebAssembly (first run caches ONNX model)..."
+                    : "Recognizing mathematical notation via local ONNX..."}
+                </span>
               </div>
             ) : latexModal.error ? (
               <div className="latex-ocr-error">{latexModal.error}</div>
